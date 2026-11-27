@@ -6,6 +6,8 @@ import { createAguaClient } from "./cloud/agua-client.ts";
 import { createFakeCloud } from "./cloud/fake-cloud.ts";
 import { createCore } from "./core/core.ts";
 import { systemClock } from "./core/clock.ts";
+import { silentNotifier } from "./notify/notifier.ts";
+import { createPushNotifier } from "./notify/push.ts";
 
 loadEnvFile();
 
@@ -15,10 +17,11 @@ const cloud =
   config.cloud.kind === "fake"
     ? createFakeCloud()
     : createAguaClient({ email: config.cloud.email, password: config.cloud.password, appId: installationId(db) });
-const core = createCore({ cloud, clock: systemClock });
+const notifier = config.vapid ? createPushNotifier({ db, vapid: config.vapid }) : silentNotifier;
+const core = createCore({ cloud, clock: systemClock, notifier });
 await core.start();
-const app = createApp({ db, sessionSecret: config.sessionSecret, secureCookies: config.secureCookies, core });
+const app = createApp({ db, sessionSecret: config.sessionSecret, secureCookies: config.secureCookies, core, push: config.vapid ?? undefined });
 
 serve({ fetch: app.fetch, port: config.port }, ({ port }) => {
-  console.log(`fuochista listening on :${port} (${config.cloud.kind} cloud)`);
+  console.log(`fuochista listening on :${port} (${config.cloud.kind} cloud, push ${config.vapid ? "on" : "off"})`);
 });

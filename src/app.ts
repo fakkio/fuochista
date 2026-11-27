@@ -6,6 +6,7 @@ import type { Database } from "./db.ts";
 import { UnknownStoveError, type Core, type StoveView } from "./core/core.ts";
 import { createProgramStore } from "./programs/store.ts";
 import { validateProgram } from "./programs/validate.ts";
+import { createSubscriptionStore, parseSubscription } from "./notify/subscriptions.ts";
 
 const COOKIE = "fuochista_session";
 const PUBLIC_PATHS = new Set([
@@ -29,6 +30,8 @@ export interface AppOptions {
   secureCookies?: boolean;
   publicDir?: string;
   core?: Core;
+  /** Web Push settings; without them the PWA offers no notifications. */
+  push?: { publicKey: string };
 }
 
 /** The API shape of a Stove's status: flat, with ISO times. */
@@ -47,9 +50,9 @@ function stoveJson(v: StoveView) {
   };
 }
 
-type Env = { Variables: { username: string } };
+type Env = { Variables: { userId: number; username: string } };
 
-export function createApp({ db, sessionSecret, secureCookies = true, publicDir = "public", core }: AppOptions) {
+export function createApp({ db, sessionSecret, secureCookies = true, publicDir = "public", core, push }: AppOptions) {
   const app = new Hono<Env>();
   // Failed logins per username, in memory: a restart resets them, which is fine at this scale.
   const loginFailures = new Map<string, number[]>();
@@ -61,6 +64,7 @@ export function createApp({ db, sessionSecret, secureCookies = true, publicDir =
     if (!user) {
       return c.req.path.startsWith("/api/") ? c.json({ error: "unauthorized" }, 401) : c.redirect("/login");
     }
+    c.set("userId", user.id);
     c.set("username", user.username);
     return next();
   });
@@ -98,6 +102,24 @@ export function createApp({ db, sessionSecret, secureCookies = true, publicDir =
   });
 
   app.get("/api/me", (c) => c.json({ username: c.get("username") }));
+
+  const subscriptions = createSubscriptionStore(db);
+
+  app.get("/api/push/key", (c) => (push ? c.json({ publicKey: push.publicKey }) : c.json({ error: "push not configured" }, 404)));
+
+  app.put("/api/push/subscriptions", async (c) => {
+    const sub = parseSubscription(await c.req.json().catch(() => null));
+    if (!sub) return c.json({ error: "invalid subscription" }, 400);
+    subscriptions.save(c.get("userId"), sub);
+    return c.body(null, 204);
+  });
+
+  app.delete("/api/push/subscriptions", async (c) => {
+    const { endpoint } = ((await c.req.json().catch(() => null)) ?? {}) as { endpoint?: unknown };
+    if (typeof endpoint !== "string") return c.json({ error: "invalid subscription" }, 400);
+    subscriptions.remove(c.get("userId"), endpoint);
+    return c.body(null, 204);
+  });
 
   if (core) {
     app.get("/api/stoves", (c) => c.json(core.stoves().map(stoveJson)));

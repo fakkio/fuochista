@@ -10,6 +10,8 @@ Fuochista is a plain Docker image (see `Dockerfile`) deployed as the Dokku app `
 | `SECURE_COOKIES` | no | `true` by default; `false` only for plain-HTTP local use. |
 | `DATABASE_PATH` | no | The SQLite file. The image defaults to `/data/fuochista.db`. |
 | `PORT` | no | The image listens on 5000. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | no | Web Push keys from `npm run vapid-keys`. Without them push is off. Generate them once: new keys invalidate every phone's subscription. |
+| `VAPID_SUBJECT` | with the keys | A `mailto:` or `https:` contact the push services can reach. |
 
 ## First deploy on Dokku (once)
 
@@ -21,6 +23,8 @@ dokku domains:set fuochista fuochista.lazzaroni.io
 dokku storage:create fuochista
 dokku storage:mount fuochista /var/lib/dokku/data/storage/fuochista:/data
 dokku config:set --no-restart fuochista SESSION_SECRET="$(openssl rand -base64 48)"
+# Push: run `npm run vapid-keys` on the dev machine, then
+# dokku config:set --no-restart fuochista VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJECT=mailto:...
 dokku ports:set fuochista http:80:5000 https:443:5000
 dokku git:set fuochista deploy-branch main
 ```

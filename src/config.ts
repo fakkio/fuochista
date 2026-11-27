@@ -1,3 +1,5 @@
+import type { VapidKeys } from "./notify/push.ts";
+
 export interface Config {
   port: number;
   databasePath: string;
@@ -5,6 +7,8 @@ export interface Config {
   secureCookies: boolean;
   /** Where Stove status comes from: the Klover cloud, or the in-memory fake (tests, local development). */
   cloud: { kind: "klover"; email: string; password: string } | { kind: "fake" };
+  /** Web Push keys; null leaves notifications off. */
+  vapid: VapidKeys | null;
 }
 
 /** Loads an optional `.env` file into the environment; without one, the environment alone is used. */
@@ -28,11 +32,18 @@ export function loadConfig({ requireSecret = true, requireCloud = true } = {}): 
   if (requireCloud && !fake && (!email || !password)) {
     throw new Error("KLOVER_EMAIL and KLOVER_PASSWORD must be set (or FAKE_CLOUD=true for development)");
   }
+  const vapidPublic = process.env.VAPID_PUBLIC_KEY ?? "";
+  const vapidPrivate = process.env.VAPID_PRIVATE_KEY ?? "";
+  const vapidSubject = process.env.VAPID_SUBJECT ?? "";
+  if ((vapidPublic || vapidPrivate) && !(vapidPublic && vapidPrivate && vapidSubject)) {
+    throw new Error("VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT must be set together");
+  }
   return {
     port: Number(process.env.PORT ?? 3000),
     databasePath: process.env.DATABASE_PATH ?? "data/fuochista.db",
     sessionSecret,
     secureCookies: process.env.SECURE_COOKIES !== "false",
     cloud: fake ? { kind: "fake" } : { kind: "klover", email, password },
+    vapid: vapidPublic ? { publicKey: vapidPublic, privateKey: vapidPrivate, subject: vapidSubject } : null,
   };
 }

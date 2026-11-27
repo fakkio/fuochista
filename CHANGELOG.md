@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fuochista service with an installable PWA: household members created from the command line log in and stay logged in; Docker and Dokku deploy (#3).
 - Stove status screen: state, power, fan, water temperature setpoint and actual, time of the last read; read on opening, on "refresh", and every 5 minutes with the Stove off or 2 with it on, through a TypeScript Agua IOT client with a cached register map (#4).
 - Program editor: create, edit and delete each Stove's weekly Programs of day groups and Steps, validated against Fuochista's ranges and the 30-minute gap between ignition and shutdown (across midnight, day groups and the end of the week); choose a Stove's Active Program, pause and resume it. Programs don't run yet (#8).
+- Push notifications: each household member turns them on per device from the PWA; a Stove alarm is notified once per alarm, a cloud unreachable for more than 20 minutes once (suggesting the module's Wi-Fi setup from the official app), and its return; VAPID keys from the environment, `npm run vapid-keys` to generate them (#5).
 
 ## [0.1.1] - 2026-11-26
 

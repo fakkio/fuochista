@@ -54,13 +54,13 @@ export function startSession(db: Database, userId: number, now = Date.now()): st
   return token;
 }
 
-export function sessionUser(db: Database, token: string, now = Date.now()): { username: string } | null {
+export function sessionUser(db: Database, token: string, now = Date.now()): { id: number; username: string } | null {
   const row = db
     .prepare(
-      `SELECT u.username FROM sessions s JOIN users u ON u.id = s.user_id
+      `SELECT u.id, u.username FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ? AND s.expires_at > ?`,
     )
-    .get(hashToken(token), now) as { username: string } | undefined;
+    .get(hashToken(token), now) as { id: number; username: string } | undefined;
   return row ?? null;
 }
 

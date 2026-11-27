@@ -33,6 +33,13 @@ const MIGRATIONS: string[] = [
      program_id INTEGER NOT NULL REFERENCES programs(id) ON DELETE CASCADE,
      paused INTEGER NOT NULL DEFAULT 0
    );`,
+  `CREATE TABLE push_subscriptions (
+     endpoint TEXT PRIMARY KEY,
+     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     p256dh TEXT NOT NULL,
+     auth TEXT NOT NULL,
+     created_at TEXT NOT NULL DEFAULT (datetime('now'))
+   );`,
 ];
 
 /** Opens the SQLite database at `path` (or ":memory:") and applies pending migrations. */
