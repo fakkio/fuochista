@@ -4,6 +4,8 @@ import { E2E_USER } from "./e2e/user.ts";
 const PORT = 3100;
 
 export default defineConfig({
+  // One server and one fake Stove for every spec: they run one at a time.
+  workers: 1,
   testDir: "e2e",
   use: { baseURL: `http://localhost:${PORT}`, ...devices["Pixel 7"] },
   webServer: {
@@ -18,6 +20,7 @@ export default defineConfig({
       SECURE_COOKIES: "false",
       FUOCHISTA_PASSWORD: E2E_USER.password,
       FAKE_CLOUD: "true",
+      CONFIRM_DELAY_MS: "1000",
     },
   },
 });

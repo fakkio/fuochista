@@ -19,9 +19,19 @@ export interface StoveReading {
   waterTemperature: number;
 }
 
+/** The values a write can change; absent fields are left alone. `on` switches the Stove on (true) or off (false). */
+export interface StoveChanges {
+  on?: boolean;
+  power?: number;
+  fan?: number;
+  waterSetpoint?: number;
+}
+
 export interface Cloud {
   listStoves(): Promise<StoveInfo[]>;
   readStatus(stoveId: string): Promise<StoveReading>;
+  /** Writes the given fields and resolves once the cloud's write job completed (not once the Stove applied them). */
+  write(stoveId: string, changes: StoveChanges): Promise<void>;
 }
 
 /** Maps `status_get` (py-agua-iot's table) and `alarms_get` to a Stove state. */

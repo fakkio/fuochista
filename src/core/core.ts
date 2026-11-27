@@ -1,4 +1,5 @@
-import type { Cloud, StoveReading, StoveState } from "../cloud/cloud.ts";
+import type { Cloud, StoveChanges, StoveReading, StoveState } from "../cloud/cloud.ts";
+import { RANGES } from "../programs/validate.ts";
 import type { Clock } from "./clock.ts";
 import { silentNotifier, type Notification, type Notifier } from "../notify/notifier.ts";
 
@@ -10,6 +11,12 @@ export const READ_INTERVAL_ACTIVE_MS = 2 * MIN;
 export const MIN_ON_DEMAND_READ_GAP_MS = 30_000;
 /** A cloud silent for longer than this is reported to the household. */
 export const CLOUD_OUTAGE_NOTICE_MS = 20 * MIN;
+/** A command is checked by a read this long after it was written. */
+export const CONFIRM_DELAY_MS = 30_000;
+/** An ignition is confirmed when the Stove leaves OFF within this window; it is never retried. */
+export const IGNITION_CONFIRM_WINDOW_MS = 5 * MIN;
+/** While an ignition is unconfirmed, the Stove is read again at most this often. */
+const IGNITION_RECHECK_MS = 2 * MIN;
 const ACTIVE_STATES = new Set<StoveState>(["starting", "on", "shutting_down"]);
 
 export interface StoveView {
@@ -21,12 +28,76 @@ export interface StoveView {
   readAt: number | null;
   /** Why the last read failed, or null when it succeeded. */
   error: string | null;
+  /** The last command sent to the Stove, and whether a read confirmed it. */
+  command: CommandView | null;
 }
+
+export type CommandStatus = "pending" | "confirmed" | "failed";
+
+export interface CommandView {
+  changes: StoveChanges;
+  status: CommandStatus;
+  /** When the command was issued (epoch ms). */
+  issuedAt: number;
+}
+
+/** A command that would put a value out of Fuochista's ranges, or that names nothing to change. */
+export class InvalidCommandError extends Error {}
+
+const VALUE_RANGES = { power: RANGES.power, fan: RANGES.fan, waterSetpoint: RANGES.waterTemperature } as const;
+
+function validateChanges(changes: unknown): StoveChanges {
+  if (typeof changes !== "object" || changes === null || Array.isArray(changes)) throw new InvalidCommandError("invalid command");
+  const entries = Object.entries(changes);
+  if (entries.length === 0) throw new InvalidCommandError("empty command");
+  for (const [key, value] of entries) {
+    if (key === "on") {
+      if (typeof value !== "boolean") throw new InvalidCommandError("on must be true or false");
+      continue;
+    }
+    const range = Object.hasOwn(VALUE_RANGES, key) ? VALUE_RANGES[key as keyof typeof VALUE_RANGES] : undefined;
+    if (!range) throw new InvalidCommandError(`unknown field ${key}`);
+    if (!Number.isInteger(value) || (value as number) < range.min || (value as number) > range.max) {
+      throw new InvalidCommandError(`${key} must be an integer from ${range.min} to ${range.max}`);
+    }
+  }
+  return { ...(changes as StoveChanges) };
+}
+
+/** Whether a reading shows a change applied: an ignition once the Stove left OFF, a shutdown once it is shutting down or off. */
+function applied(reading: StoveReading | null, key: keyof StoveChanges, value: StoveChanges[keyof StoveChanges]): boolean {
+  if (!reading) return false;
+  if (key === "on") return value ? reading.state !== "off" : reading.state === "off" || reading.state === "shutting_down";
+  return reading[key] === value;
+}
+
+/** Whether a reading already shows the Stove where a change would take it, so nothing needs writing. */
+function alreadyThere(reading: StoveReading | null, key: keyof StoveChanges, value: StoveChanges[keyof StoveChanges]): boolean {
+  if (!reading) return false;
+  if (key === "on") return value ? reading.state === "starting" || reading.state === "on" : reading.state === "off" || reading.state === "shutting_down";
+  return reading[key] === value;
+}
+
+type ChangeTest = typeof applied;
+
+/** The part of `changes` for which `test` doesn't hold on the reading. */
+function remaining(reading: StoveReading | null, changes: StoveChanges, test: ChangeTest): StoveChanges {
+  const left: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(changes)) {
+    if (!test(reading, key as keyof StoveChanges, value)) left[key] = value;
+  }
+  return left as StoveChanges;
+}
+
+/** A command is failed after this many confirming reads that couldn't reach the cloud: a failed read proves nothing, so it never triggers the retry. */
+const MAX_FAILED_CONFIRM_READS = 2;
 
 export interface CoreOptions {
   cloud: Cloud;
   clock: Clock;
   notifier?: Notifier;
+  /** How long after a write its confirming read happens; the e2e run shortens it. */
+  confirmDelayMs?: number;
 }
 
 export class UnknownStoveError extends Error {}
@@ -37,9 +108,11 @@ interface StoveSlot {
   inFlight: Promise<StoveView> | null;
   /** Whether the household was told about the alarm the Stove is in now. */
   alarmNotified: boolean;
+  /** The command being confirmed: what is still meant to change, whether it was retried, its next check. */
+  pendingCommand: { changes: StoveChanges; retried: boolean; failedReads: number; timer: unknown } | null;
 }
 
-export function createCore({ cloud, clock, notifier = silentNotifier }: CoreOptions) {
+export function createCore({ cloud, clock, notifier = silentNotifier, confirmDelayMs = CONFIRM_DELAY_MS }: CoreOptions) {
   const slots = new Map<string, StoveSlot>();
   let startTimer: unknown = null;
   let stopped = false;
@@ -107,13 +180,74 @@ export function createCore({ cloud, clock, notifier = silentNotifier }: CoreOpti
     return slot.inFlight;
   }
 
+  /** Sends a write; a failure isn't fatal, since the confirming read finds the values missing and retries. */
+  async function send(slot: StoveSlot, changes: StoveChanges) {
+    try {
+      await cloud.write(slot.view.id, changes);
+      cloudAnswered();
+    } catch {
+      cloudFailed();
+    }
+  }
+
+  function settle(slot: StoveSlot, status: CommandStatus) {
+    const command = slot.view.command;
+    slot.pendingCommand = null;
+    if (!command) return;
+    slot.view = { ...slot.view, command: { ...command, status } };
+    if (status === "failed") {
+      notify({
+        kind: "command_unconfirmed",
+        tag: `command:${slot.view.id}`,
+        title: "Comando non confermato",
+        body: `${slot.view.name}: la stufa non ha confermato il comando. Controlla lo stato.`,
+      });
+    }
+  }
+
+  function checkLater(slot: StoveSlot, ms: number) {
+    const cmd = slot.pendingCommand;
+    if (!cmd || stopped) return;
+    cmd.timer = clock.setTimeout(() => void check(slot), ms);
+  }
+
+  /** Reads the Stove, then confirms the command, retries it once, keeps waiting for an ignition, or fails it. */
+  async function check(slot: StoveSlot) {
+    const cmd = slot.pendingCommand;
+    if (!cmd) return;
+    cmd.timer = null;
+    await read(slot);
+    if (slot.pendingCommand !== cmd) return; // a newer command took over meanwhile
+    const deadline = slot.view.command!.issuedAt + IGNITION_CONFIRM_WINDOW_MS;
+    const now = clock.now();
+    if (slot.view.error !== null) {
+      cmd.failedReads++;
+      const waitingIgnition = cmd.changes.on === true && now < deadline;
+      if (!waitingIgnition && cmd.failedReads >= MAX_FAILED_CONFIRM_READS) return settle(slot, "failed");
+      return checkLater(slot, waitingIgnition ? Math.min(IGNITION_RECHECK_MS, deadline - now) : confirmDelayMs);
+    }
+    // Ignitions are never retried; everything else, shutdowns included, gets one retry.
+    const { on, ...rest } = remaining(slot.view.reading, cmd.changes, applied);
+    const ignitionLeft = on === true;
+    const retryable: StoveChanges = on === false ? { ...rest, on } : rest;
+    if (Object.keys(retryable).length > 0) {
+      if (cmd.retried) return settle(slot, "failed");
+      cmd.retried = true;
+      await send(slot, retryable);
+      return checkLater(slot, confirmDelayMs);
+    }
+    if (!ignitionLeft) return settle(slot, "confirmed");
+    if (now >= deadline) return settle(slot, "failed");
+    checkLater(slot, Math.min(IGNITION_RECHECK_MS, deadline - now));
+  }
+
   async function start(): Promise<void> {
     try {
       const stoves = await cloud.listStoves();
       cloudAnswered();
       for (const s of stoves) {
         if (slots.has(s.id)) continue;
-        slots.set(s.id, { view: { id: s.id, name: s.name, reading: null, readAt: null, error: null }, timer: null, inFlight: null, alarmNotified: false });
+        slots.set(s.id, { view: { id: s.id, name: s.name, reading: null, readAt: null, error: null, command: null }, timer: null, inFlight: null, alarmNotified: false, pendingCommand: null });
       }
       await Promise.all([...slots.values()].map(read));
     } catch {
@@ -130,7 +264,10 @@ export function createCore({ cloud, clock, notifier = silentNotifier }: CoreOpti
     stop() {
       stopped = true;
       if (startTimer !== null) clock.clearTimeout(startTimer);
-      for (const slot of slots.values()) if (slot.timer !== null) clock.clearTimeout(slot.timer);
+      for (const slot of slots.values()) {
+        if (slot.timer !== null) clock.clearTimeout(slot.timer);
+        if (slot.pendingCommand?.timer) clock.clearTimeout(slot.pendingCommand.timer);
+      }
     },
 
     stoves(): StoveView[] {
@@ -138,12 +275,34 @@ export function createCore({ cloud, clock, notifier = silentNotifier }: CoreOpti
     },
 
     /** Reads a Stove now (app opened, "refresh" pressed) unless the last read is fresh; the cadence restarts from a new read. */
-    refresh(stoveId: string): Promise<StoveView> {
+    refresh(stoveId: string, { force = false } = {}): Promise<StoveView> {
       const slot = slots.get(stoveId);
       if (!slot) return Promise.reject(new UnknownStoveError(`unknown stove ${stoveId}`));
       const { readAt, error } = slot.view;
-      const fresh = error === null && readAt !== null && clock.now() - readAt < MIN_ON_DEMAND_READ_GAP_MS;
+      const fresh = !force && error === null && readAt !== null && clock.now() - readAt < MIN_ON_DEMAND_READ_GAP_MS;
       return fresh ? Promise.resolve(slot.view) : read(slot);
+    },
+
+    /**
+     * Sends a manual command: checked against Fuochista's ranges, written only where it differs from the
+     * last reading, then confirmed by a read (one retry; an ignition waits up to 5 minutes instead).
+     * Resolves once the write was sent; the outcome shows up in the Stove's `command`.
+     */
+    async command(stoveId: string, changes: unknown): Promise<CommandView> {
+      const valid = validateChanges(changes);
+      const slot = slots.get(stoveId);
+      if (!slot) throw new UnknownStoveError(`unknown stove ${stoveId}`);
+      if (slot.pendingCommand?.timer) clock.clearTimeout(slot.pendingCommand.timer);
+      slot.pendingCommand = null;
+      const toWrite = remaining(slot.view.reading, valid, alreadyThere);
+      const nothingToDo = Object.keys(toWrite).length === 0;
+      slot.view = { ...slot.view, command: { changes: valid, status: nothingToDo ? "confirmed" : "pending", issuedAt: clock.now() } };
+      if (nothingToDo) return slot.view.command!;
+      const cmd = { changes: toWrite, retried: false, failedReads: 0, timer: null as unknown };
+      slot.pendingCommand = cmd;
+      await send(slot, toWrite);
+      if (slot.pendingCommand === cmd) checkLater(slot, confirmDelayMs);
+      return slot.view.command!;
     },
   };
 }

@@ -20,6 +20,9 @@ interface Call {
 function fakeAgua({ pendingPolls = 2, devices = ["dev-a"], tokenLifetimeS = 3600 } = {}) {
   const calls: Call[] = [];
   let polls = 0;
+  let writePolls = 0;
+  // py-agua-iot only accepts a completed write job whose answer data holds a "Cmd".
+  let writeAnswer: unknown = { jobAnswerStatus: "completed", jobAnswerData: { Cmd: "ok" } };
   /** Paths that answer 401 once (an expired session), or fail at the network level. */
   const unauthorizedOnce = new Set<string>();
   const unreachable = new Set<string>();
@@ -61,10 +64,23 @@ function fakeAgua({ pendingPolls = 2, devices = ["dev-a"], tokenLifetimeS = 3600
         return reply(200, { idRequest: "job-1" });
       case "/deviceJobStatus/job-1":
         return polls++ < pendingPolls ? reply(200, { jobAnswerStatus: "pending" }) : reply(200, bufferReadingJob);
+      case "/deviceRequestWriting":
+        writePolls = 0;
+        return reply(200, { idRequest: "write-1" });
+      case "/deviceJobStatus/write-1":
+        if (writePolls++ < pendingPolls) return reply(200, { jobAnswerStatus: "pending" });
+        return reply(200, writeAnswer);
     }
     return reply(404, {});
   };
-  return { fetch, calls, devices, unauthorizedOnce, unreachable };
+  return {
+    fetch,
+    calls,
+    devices,
+    unauthorizedOnce,
+    unreachable,
+    setWriteAnswer: (answer: unknown) => void (writeAnswer = answer),
+  };
 }
 
 function client(fake: ReturnType<typeof fakeAgua>, password = "secret") {
@@ -189,5 +205,49 @@ describe("Agua IOT cloud client", () => {
 
   it("fails for an unknown Stove", async () => {
     await expect(client(fakeAgua()).readStatus("nope")).rejects.toThrow(/unknown stove/i);
+  });
+});
+
+describe("Agua IOT cloud client writes", () => {
+  const writes = (fake: ReturnType<typeof fakeAgua>) =>
+    fake.calls.filter((c) => c.path === "/deviceRequestWriting").map((c) => c.body);
+
+  it("writes each value as one RWMSmaster job on the register's offset and mask (M0's format)", async () => {
+    const fake = fakeAgua();
+    await client(fake).write("dev-a", { power: 4, fan: 0, waterSetpoint: 71 });
+    const job = (offset: number, value: number) => ({
+      id_device: "dev-a",
+      id_product: "prod-dev-a",
+      Protocol: "RWMSmaster",
+      BitData: [8],
+      Endianess: ["L"],
+      Items: [offset],
+      Masks: [255],
+      Values: [value],
+    });
+    expect(writes(fake)).toEqual([job(32895, 4), job(32900, 0), job(32896, 71)]);
+  });
+
+  it("switches the Stove on and off through status_managed_get's ON and OFF values", async () => {
+    const fake = fakeAgua();
+    const c = client(fake);
+    await c.write("dev-a", { on: true });
+    await c.write("dev-a", { on: false });
+    expect(writes(fake).map((w) => [(w as { Items: number[] }).Items, (w as { Values: number[] }).Values])).toEqual([
+      [[232], [85]],
+      [[232], [170]],
+    ]);
+  });
+
+  it("polls the write job until it completes", async () => {
+    const fake = fakeAgua({ pendingPolls: 2 });
+    await client(fake).write("dev-a", { power: 2 });
+    expect(fake.calls.filter((c) => c.path === "/deviceJobStatus/write-1")).toHaveLength(3);
+  });
+
+  it("fails a write job that completes without a command answer", async () => {
+    const fake = fakeAgua();
+    fake.setWriteAnswer({ jobAnswerStatus: "completed", jobAnswerData: {} });
+    await expect(client(fake).write("dev-a", { power: 2 })).rejects.toThrow(/write/i);
   });
 });

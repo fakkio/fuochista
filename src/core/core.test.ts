@@ -23,6 +23,7 @@ describe("Stove status", () => {
         name: "Basement",
         readAt: clock.now(),
         error: null,
+        command: null,
         reading: expect.objectContaining({ state: "off", power: 3, fan: 3, waterSetpoint: 70 }),
       },
     ]);

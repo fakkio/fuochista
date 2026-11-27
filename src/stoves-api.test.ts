@@ -42,6 +42,7 @@ describe("stoves API", () => {
         waterTemperature: 40,
         readAt: "2026-11-27T08:00:00.000Z",
         error: null,
+        command: null,
       },
     ]);
   });
@@ -60,5 +61,42 @@ describe("stoves API", () => {
     const { app, cookie } = await setup();
     expect((await app.request("/api/stoves/nope/refresh", { method: "POST", headers: { cookie } })).status).toBe(404);
     expect((await app.request("/api/stoves")).status).toBe(401);
+  });
+
+  const post = (app: Awaited<ReturnType<typeof setup>>["app"], cookie: string, body: unknown) =>
+    app.request("/api/stoves/s1/command", {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  it("sends a command and shows it pending, then confirmed after the confirming read", async () => {
+    const { app, cloud, clock, cookie } = await setup();
+    const res = await post(app, cookie, { fan: 0 });
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ changes: { fan: 0 }, status: "pending", issuedAt: "2026-11-27T08:00:00.000Z" });
+    expect(cloud.writes("s1")).toEqual([{ fan: 0 }]);
+    await clock.advance(30_000);
+    const [stove] = await (await app.request("/api/stoves", { headers: { cookie } })).json();
+    expect(stove).toMatchObject({ fan: 0, command: { status: "confirmed" } });
+  });
+
+  it("refuses an out-of-range command with 400, writing nothing", async () => {
+    const { app, cloud, cookie } = await setup();
+    const res = await post(app, cookie, { waterSetpoint: 90 });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: "invalid command" });
+    expect((await post(app, cookie, "nope")).status).toBe(400);
+    expect(cloud.writes("s1")).toEqual([]);
+  });
+
+  it("answers 404 for a command to an unknown Stove", async () => {
+    const { app, cookie } = await setup();
+    const res = await app.request("/api/stoves/nope/command", {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ power: 2 }),
+    });
+    expect(res.status).toBe(404);
   });
 });

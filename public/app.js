@@ -44,7 +44,7 @@ async function refresh() {
   refreshButton.disabled = true;
   try {
     const res = await fetch(`/api/stoves/${encodeURIComponent(stoveId)}/refresh`, { method: "POST" });
-    if (res.ok) render(await res.json());
+    if (res.ok) showStove(await res.json());
   } finally {
     refreshButton.disabled = false;
   }
@@ -52,11 +52,79 @@ async function refresh() {
 
 refreshButton.addEventListener("click", refresh);
 
+// Manual controls. The selects only offer values inside Fuochista's ranges.
+const COMMAND_LABELS = {
+  pending: "In attesa di conferma…",
+  confirmed: "Confermato",
+  failed: "Non confermato: controlla la stufa",
+};
+const COMMAND_POLL_MS = 2000;
+const valuesForm = document.getElementById("values");
+const commandStatus = document.querySelector('[data-testid="command-status"]');
+const selects = [...valuesForm.querySelectorAll("select")];
+// A select the user has touched keeps their choice until it is sent, whatever the next read says.
+const touched = new Set();
+let pollTimer = null;
+
+for (const select of selects) {
+  for (let v = Number(select.dataset.min); v <= Number(select.dataset.max); v++) {
+    select.append(new Option(`${v}${select.dataset.unit ?? ""}`, String(v)));
+  }
+  select.addEventListener("change", () => touched.add(select.name));
+}
+
+function renderControls(stove) {
+  for (const select of selects) {
+    if (!touched.has(select.name) && stove[select.name] !== null) select.value = String(stove[select.name]);
+  }
+  const status = stove.command?.status ?? "";
+  commandStatus.dataset.status = status;
+  commandStatus.textContent = COMMAND_LABELS[status] ?? "";
+  clearTimeout(pollTimer);
+  // While a command waits for its confirming read, follow the service's view (this doesn't read the cloud).
+  if (status === "pending") pollTimer = setTimeout(pollStove, COMMAND_POLL_MS);
+}
+
+async function pollStove() {
+  const res = await fetch("/api/stoves");
+  if (!res.ok) return;
+  const stove = (await res.json()).find((s) => s.id === stoveId);
+  if (stove) showStove(stove);
+}
+
+function showStove(stove) {
+  render(stove);
+  renderControls(stove);
+}
+
+async function sendCommand(changes) {
+  if (!stoveId) return;
+  const res = await fetch(`/api/stoves/${encodeURIComponent(stoveId)}/command`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(changes),
+  });
+  if (!res.ok) {
+    commandStatus.dataset.status = "failed";
+    commandStatus.textContent = "Comando rifiutato";
+    return;
+  }
+  touched.clear();
+  await pollStove();
+}
+
+document.getElementById("turn-on").addEventListener("click", () => sendCommand({ on: true }));
+document.getElementById("turn-off").addEventListener("click", () => sendCommand({ on: false }));
+valuesForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  sendCommand(Object.fromEntries(selects.map((s) => [s.name, Number(s.value)])));
+});
+
 // Show the last known status at once, then read the Stove fresh (the UI shows the first Stove).
 const stoves = await (await fetch("/api/stoves")).json();
 if (stoves.length > 0) {
   stoveId = stoves[0].id;
-  render(stoves[0]);
+  showStove(stoves[0]);
   refresh();
 } else {
   field("state").textContent = "Nessuna stufa trovata";

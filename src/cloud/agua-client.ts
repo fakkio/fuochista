@@ -1,4 +1,4 @@
-import { CloudError, CloudUnreachableError, stateFromCodes, type Cloud, type StoveInfo, type StoveReading } from "./cloud.ts";
+import { CloudError, CloudUnreachableError, stateFromCodes, type Cloud, type StoveChanges, type StoveInfo, type StoveReading } from "./cloud.ts";
 
 /** Klover Home brand settings, verified by the M0 spike (docs/platform.md). */
 const API_URL = "https://klover.agua-iot.com";
@@ -8,6 +8,9 @@ const JOB_POLL_INTERVAL_MS = 1000;
 const JOB_MAX_POLLS = 10;
 /** Refresh the token this long before it expires. */
 const TOKEN_MARGIN_S = 60;
+/** The register each writable field lands on; `on` goes through the ON/OFF values of `status_managed_get`. */
+const WRITE_REGISTERS = { power: "power_set", fan: "vent_front_set", waterSetpoint: "temp_water_set" } as const;
+const ON_OFF_REGISTER = "status_managed_get";
 
 export interface AguaClientOptions {
   email: string;
@@ -23,7 +26,10 @@ interface Register {
   reg_key: string;
   offset: number;
   formula: string;
+  formula_inverse: string;
   mask: number;
+  /** Named values, e.g. ON and OFF for `status_managed_get`. */
+  enc_val?: { lang: string; description: string; value: number }[];
 }
 
 interface Device {
@@ -195,7 +201,7 @@ export function createAguaClient(options: AguaClientOptions): Cloud {
   async function waitForJob(idRequest: string) {
     for (let i = 0; i <= JOB_MAX_POLLS; i++) {
       if (i > 0) await sleep(JOB_POLL_INTERVAL_MS);
-      const res = await call<{ jobAnswerStatus: string; jobAnswerData?: { Items: number[]; Values: number[] } }>(
+      const res = await call<{ jobAnswerStatus: string; jobAnswerData?: { Items?: number[]; Values?: number[]; Cmd?: unknown } }>(
         "GET",
         `/deviceJobStatus/${idRequest}`,
       ).catch((err) => {
@@ -208,7 +214,41 @@ export function createAguaClient(options: AguaClientOptions): Cloud {
     throw new CloudError(`job ${idRequest} did not complete`);
   }
 
+  /** The raw value to write for a field: an ON/OFF code for `on`, else the value through `formula_inverse`. */
+  function rawWrite(regs: Map<string, Register>, field: keyof StoveChanges, value: number | boolean) {
+    const key = field === "on" ? ON_OFF_REGISTER : WRITE_REGISTERS[field];
+    const r = regs.get(key);
+    if (!r) throw new CloudError(`register ${key} missing from the map`);
+    if (field !== "on") return { r, raw: evaluateFormula(r.formula_inverse, value as number) };
+    const name = value ? "ON" : "OFF";
+    const code = r.enc_val?.find((v) => v.lang === "ENG" && v.description === name)?.value;
+    if (code === undefined) throw new CloudError(`register ${key} has no ${name} value`);
+    return { r, raw: code };
+  }
+
   return {
+    async write(stoveId: string, changes: StoveChanges): Promise<void> {
+      const d = await device(stoveId);
+      const regs = await registers(d);
+      // One register per job, as py-agua-iot does and M0 verified; ranges are the core's job, not the map's set_min/set_max.
+      for (const [field, value] of Object.entries(changes) as [keyof StoveChanges, number | boolean][]) {
+        if (value === undefined) continue;
+        const { r, raw } = rawWrite(regs, field, value);
+        const { idRequest } = await call<{ idRequest: string }>("POST", "/deviceRequestWriting", {
+          id_device: d.id_device,
+          id_product: d.id_product,
+          Protocol: "RWMSmaster",
+          BitData: [8],
+          Endianess: ["L"],
+          Items: [r.offset],
+          Masks: [r.mask],
+          Values: [raw],
+        });
+        const job = await waitForJob(idRequest);
+        if (job.jobAnswerData?.Cmd === undefined) throw new CloudError(`write job ${idRequest} returned no command answer`);
+      }
+    },
+
     async listStoves(): Promise<StoveInfo[]> {
       return [...(await loadDevices({ fresh: true })).values()].map((d) => ({ id: d.id_device, name: d.name }));
     },
@@ -223,8 +263,9 @@ export function createAguaClient(options: AguaClientOptions): Cloud {
       });
       const job = await waitForJob(idRequest);
       const data = job.jobAnswerData;
-      if (!data) throw new CloudError(`job ${idRequest} returned no data`);
-      const raw = new Map(data.Items.map((offset, i) => [offset, data.Values[i]]));
+      if (!data?.Items || !data.Values) throw new CloudError(`job ${idRequest} returned no data`);
+      const values = data.Values;
+      const raw = new Map(data.Items.map((offset, i) => [offset, values[i]]));
       const value = (key: string) => {
         const r = regs.get(key);
         const v = r && raw.get(r.offset);

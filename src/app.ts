@@ -3,9 +3,10 @@ import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { authenticate, endSession, SESSION_TTL_SECONDS, sessionUser, startSession } from "./auth.ts";
 import type { Database } from "./db.ts";
-import { UnknownStoveError, type Core, type StoveView } from "./core/core.ts";
+import { InvalidCommandError, UnknownStoveError, type CommandView, type Core, type StoveView } from "./core/core.ts";
 import { createProgramStore } from "./programs/store.ts";
 import { validateProgram } from "./programs/validate.ts";
+import type { FakeCloud } from "./cloud/fake-cloud.ts";
 import { createSubscriptionStore, parseSubscription } from "./notify/subscriptions.ts";
 
 const COOKIE = "fuochista_session";
@@ -32,7 +33,11 @@ export interface AppOptions {
   core?: Core;
   /** Web Push settings; without them the PWA offers no notifications. */
   push?: { publicKey: string };
+  /** The in-memory cloud, when running on it: exposes a control route for development and e2e tests. */
+  fakeCloud?: FakeCloud;
 }
+
+const commandJson = (c: CommandView) => ({ changes: c.changes, status: c.status, issuedAt: new Date(c.issuedAt).toISOString() });
 
 /** The API shape of a Stove's status: flat, with ISO times. */
 function stoveJson(v: StoveView) {
@@ -47,12 +52,13 @@ function stoveJson(v: StoveView) {
     waterTemperature: r?.waterTemperature ?? null,
     readAt: v.readAt === null ? null : new Date(v.readAt).toISOString(),
     error: v.error,
+    command: v.command === null ? null : commandJson(v.command),
   };
 }
 
 type Env = { Variables: { userId: number; username: string } };
 
-export function createApp({ db, sessionSecret, secureCookies = true, publicDir = "public", core, push }: AppOptions) {
+export function createApp({ db, sessionSecret, secureCookies = true, publicDir = "public", core, push, fakeCloud }: AppOptions) {
   const app = new Hono<Env>();
   // Failed logins per username, in memory: a restart resets them, which is fine at this scale.
   const loginFailures = new Map<string, number[]>();
@@ -144,6 +150,16 @@ export function createApp({ db, sessionSecret, secureCookies = true, publicDir =
       knownStove(c.req.param("id")) ? next() : c.json({ error: "unknown stove" }, 404),
     );
 
+    app.post("/api/stoves/:id/command", async (c) => {
+      const body: unknown = await c.req.json().catch(() => null);
+      try {
+        return c.json(commandJson(await core.command(c.req.param("id"), body)), 202);
+      } catch (err) {
+        if (err instanceof InvalidCommandError) return c.json({ error: "invalid command", reason: err.message }, 400);
+        throw err;
+      }
+    });
+
     app.get("/api/stoves/:id/programs", (c) => c.json(programs.list(c.req.param("id"))));
 
     app.post("/api/stoves/:id/programs", async (c) => {
@@ -186,6 +202,22 @@ export function createApp({ db, sessionSecret, secureCookies = true, publicDir =
       if (programId !== null && !programs.get(id, programId as number)) return c.json(unknownProgram(), 404);
       programs.setActive(id, { programId: programId as number | null, paused: programId !== null && paused });
       return c.json(programs.active(id));
+    });
+  }
+
+  if (fakeCloud) {
+    // Never mounted against the real cloud: lets e2e tests make the fake Stove ignore commands, or reset it.
+    app.put("/api/dev/fake-cloud", async (c) => {
+      const { ignoreWrites = false, reset = false } = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+      if (typeof ignoreWrites !== "boolean" || typeof reset !== "boolean") return c.json({ error: "invalid settings" }, 400);
+      fakeCloud.setIgnoreWrites(ignoreWrites);
+      if (reset) {
+        for (const s of await fakeCloud.listStoves()) {
+          fakeCloud.reset(s.id);
+          await core?.refresh(s.id, { force: true });
+        }
+      }
+      return c.body(null, 204);
     });
   }
 

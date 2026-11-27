@@ -53,3 +53,8 @@ fieldset { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); 
 .step { display: grid; grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr)); gap: 0.5rem; align-items: end; }
 .step input { width: 100%; box-sizing: border-box; }
 .actions { display: flex; gap: 0.5rem; }
+.values { grid-template-columns: repeat(3, 1fr); align-items: end; margin-top: 1rem; }
+.values button { grid-column: 1 / -1; }
+.values select { width: 100%; }
+[data-testid="command-status"][data-status="confirmed"] { color: #16a34a; opacity: 1; }
+[data-testid="command-status"][data-status="failed"] { color: #dc2626; opacity: 1; }

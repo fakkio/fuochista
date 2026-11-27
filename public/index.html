@@ -29,6 +29,20 @@
       <p class="error" role="alert" data-testid="error" hidden></p>
       <button id="refresh" type="button">Aggiorna</button>
     </section>
+    <section id="controls" aria-labelledby="controls-title">
+      <h2 id="controls-title">Comandi</h2>
+      <div class="actions">
+        <button id="turn-on" type="button">Accendi</button>
+        <button id="turn-off" type="button" class="secondary">Spegni</button>
+      </div>
+      <form id="values" class="values">
+        <label>Potenza <select name="power" data-min="1" data-max="5"></select></label>
+        <label>Ventola <select name="fan" data-min="0" data-max="6"></select></label>
+        <label>Temperatura acqua <select name="waterSetpoint" data-min="55" data-max="80" data-unit=" °C"></select></label>
+        <button type="submit">Invia</button>
+      </form>
+      <p class="meta" role="status" data-testid="command-status" data-status=""></p>
+    </section>
     <section id="notifications" aria-labelledby="notifications-title" hidden>
       <h2 id="notifications-title">Notifiche</h2>
       <p class="meta" data-testid="push-status"></p>
