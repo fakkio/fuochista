@@ -21,6 +21,7 @@ export default defineConfig({
       FUOCHISTA_PASSWORD: E2E_USER.password,
       FAKE_CLOUD: "true",
       CONFIRM_DELAY_MS: "1000",
+      FAKE_MIN_ON_OFF_GAP_MS: "3000",
     },
   },
 });

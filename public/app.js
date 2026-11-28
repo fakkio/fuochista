@@ -105,8 +105,10 @@ async function sendCommand(changes) {
     body: JSON.stringify(changes),
   });
   if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
     commandStatus.dataset.status = "failed";
-    commandStatus.textContent = "Comando rifiutato";
+    // A protection tells why; anything else gets the generic label.
+    commandStatus.textContent = res.status === 409 && body.message ? `Comando bloccato: ${body.message}` : "Comando rifiutato";
     return;
   }
   touched.clear();

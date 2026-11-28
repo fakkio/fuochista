@@ -1,6 +1,6 @@
 /** The notifier port: tells every subscribed household device about an event. */
 
-export type NotificationKind = "alarm" | "cloud_down" | "cloud_back" | "command_unconfirmed";
+export type NotificationKind = "alarm" | "cloud_down" | "cloud_back" | "command_unconfirmed" | "write_cap";
 
 export interface Notification {
   kind: NotificationKind;

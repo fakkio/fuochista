@@ -3,7 +3,7 @@ import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { authenticate, endSession, SESSION_TTL_SECONDS, sessionUser, startSession } from "./auth.ts";
 import type { Database } from "./db.ts";
-import { InvalidCommandError, UnknownStoveError, type CommandView, type Core, type StoveView } from "./core/core.ts";
+import { CommandRefusedError, InvalidCommandError, UnknownStoveError, type CommandView, type Core, type StoveView } from "./core/core.ts";
 import { createProgramStore } from "./programs/store.ts";
 import { validateProgram } from "./programs/validate.ts";
 import type { FakeCloud } from "./cloud/fake-cloud.ts";
@@ -156,6 +156,7 @@ export function createApp({ db, sessionSecret, secureCookies = true, publicDir =
         return c.json(commandJson(await core.command(c.req.param("id"), body)), 202);
       } catch (err) {
         if (err instanceof InvalidCommandError) return c.json({ error: "invalid command", reason: err.message }, 400);
+        if (err instanceof CommandRefusedError) return c.json({ error: "command refused", reason: err.reason, message: err.message }, 409);
         throw err;
       }
     });

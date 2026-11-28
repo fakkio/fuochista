@@ -90,6 +90,15 @@ describe("stoves API", () => {
     expect(cloud.writes("s1")).toEqual([]);
   });
 
+  it("refuses a command a protection blocks with 409 and its reason", async () => {
+    const { app, cloud, cookie } = await setup();
+    expect((await post(app, cookie, { on: true })).status).toBe(202);
+    const res = await post(app, cookie, { on: false });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: "command refused", reason: "too_soon", message: expect.stringMatching(/30 minuti/) });
+    expect(cloud.writes("s1")).toEqual([{ on: true }]);
+  });
+
   it("answers 404 for a command to an unknown Stove", async () => {
     const { app, cookie } = await setup();
     const res = await app.request("/api/stoves/nope/command", {

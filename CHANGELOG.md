@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Program editor: create, edit and delete each Stove's weekly Programs of day groups and Steps, validated against Fuochista's ranges and the 30-minute gap between ignition and shutdown (across midnight, day groups and the end of the week); choose a Stove's Active Program, pause and resume it. Programs don't run yet (#8).
 - Push notifications: each household member turns them on per device from the PWA; a Stove alarm is notified once per alarm, a cloud unreachable for more than 20 minutes once (suggesting the module's Wi-Fi setup from the official app), and its return; VAPID keys from the environment, `npm run vapid-keys` to generate them (#5).
 - Manual controls: switch the Stove on and off, set power (1–5), fan (0–6, off included) and water temperature (55–80 °C) from the PWA, offering only values inside Fuochista's ranges. Only the changed fields are written; each command shows pending, confirmed or failed, is confirmed by a read about 30 s later and retried once, an ignition counts as confirmed once the Stove leaves OFF within 5 minutes, and an unconfirmed command is notified (#6).
+- Stove protections on every command: ignition and shutdown at least 30 minutes apart in both directions (counting switches made outside Fuochista once a read reveals them), ignition only from OFF, only switching off while in alarm, and at most 20 writes per hour across the account (notified once when the cap is hit). A blocked command tells why in the PWA (#7).
 
 ## [0.1.1] - 2026-11-26
 

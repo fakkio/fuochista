@@ -19,7 +19,7 @@ const cloud =
     ? fakeCloud!
     : createAguaClient({ email: config.cloud.email, password: config.cloud.password, appId: installationId(db) });
 const notifier = config.vapid ? createPushNotifier({ db, vapid: config.vapid }) : silentNotifier;
-const core = createCore({ cloud, clock: systemClock, notifier, confirmDelayMs: config.confirmDelayMs });
+const core = createCore({ cloud, clock: systemClock, notifier, confirmDelayMs: config.confirmDelayMs, minOnOffGapMs: config.minOnOffGapMs });
 await core.start();
 const app = createApp({ db, sessionSecret: config.sessionSecret, secureCookies: config.secureCookies, core, push: config.vapid ?? undefined, fakeCloud });
 

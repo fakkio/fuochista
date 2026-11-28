@@ -52,6 +52,7 @@ test("switches the Stove on and off", async ({ page }) => {
   await controls.getByRole("button", { name: "Accendi" }).click();
   await expect(controls.getByTestId("command-status")).toHaveText("Confermato");
   await expect(status.getByTestId("state")).toHaveText("In accensione");
+  await page.waitForTimeout(3_000); // the ignition-shutdown gap, shortened to 3 s on the fake cloud
 
   await controls.getByRole("button", { name: "Spegni" }).click();
   await expect(controls.getByTestId("command-status")).toHaveText("Confermato");
@@ -67,4 +68,14 @@ test("shows a command the Stove ignores as failed after its retry", async ({ pag
   await controls.getByRole("button", { name: "Invia" }).click();
   await expect(controls.getByTestId("command-status")).toHaveText("In attesa di conferma…");
   await expect(controls.getByTestId("command-status")).toHaveText("Non confermato: controlla la stufa", { timeout: 10_000 });
+});
+
+test("tells why a protection blocks a command", async ({ page }) => {
+  await logIn(page);
+  const controls = page.getByRole("region", { name: "Comandi" });
+  await page.waitForTimeout(3_000); // clear of any switch an earlier test made
+  await controls.getByRole("button", { name: "Accendi" }).click();
+  await expect(controls.getByTestId("command-status")).toHaveText("Confermato");
+  await controls.getByRole("button", { name: "Spegni" }).click();
+  await expect(controls.getByTestId("command-status")).toHaveText(/^Comando bloccato: .*dall'accensione/);
 });

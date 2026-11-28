@@ -18,6 +18,13 @@ export const IGNITION_CONFIRM_WINDOW_MS = 5 * MIN;
 /** While an ignition is unconfirmed, the Stove is read again at most this often. */
 const IGNITION_RECHECK_MS = 2 * MIN;
 const ACTIVE_STATES = new Set<StoveState>(["starting", "on", "shutting_down"]);
+/** States in which the Stove counts as switched on, for the gap between ignition and shutdown. */
+const BURNING_STATES = new Set<StoveState>(["starting", "on"]);
+/** Ignition and shutdown must be at least this far apart, in both directions. */
+export const MIN_ON_OFF_GAP_MS = 30 * MIN;
+/** At most this many writes reach the cloud in any rolling hour, across the account. */
+export const MAX_WRITES_PER_HOUR = 20;
+const HOUR = 60 * MIN;
 
 export interface StoveView {
   id: string;
@@ -64,6 +71,17 @@ function validateChanges(changes: unknown): StoveChanges {
   return { ...(changes as StoveChanges) };
 }
 
+export type RefusalReason = "too_soon" | "wrong_state" | "alarm" | "rate_limit";
+
+/** A valid command that a Stove protection blocks; `message` tells the household why. */
+export class CommandRefusedError extends Error {
+  readonly reason: RefusalReason;
+  constructor(reason: RefusalReason, message: string) {
+    super(message);
+    this.reason = reason;
+  }
+}
+
 /** Whether a reading shows a change applied: an ignition once the Stove left OFF, a shutdown once it is shutting down or off. */
 function applied(reading: StoveReading | null, key: keyof StoveChanges, value: StoveChanges[keyof StoveChanges]): boolean {
   if (!reading) return false;
@@ -98,6 +116,8 @@ export interface CoreOptions {
   notifier?: Notifier;
   /** How long after a write its confirming read happens; the e2e run shortens it. */
   confirmDelayMs?: number;
+  /** The gap between ignition and shutdown; only the e2e run on the fake cloud shortens it. */
+  minOnOffGapMs?: number;
 }
 
 export class UnknownStoveError extends Error {}
@@ -110,9 +130,12 @@ interface StoveSlot {
   alarmNotified: boolean;
   /** The command being confirmed: what is still meant to change, whether it was retried, its next check. */
   pendingCommand: { changes: StoveChanges; retried: boolean; failedReads: number; timer: unknown } | null;
+  /** When the Stove was last switched on or off, by Fuochista or (as a read revealed) from outside. */
+  lastIgnitionAt: number | null;
+  lastShutdownAt: number | null;
 }
 
-export function createCore({ cloud, clock, notifier = silentNotifier, confirmDelayMs = CONFIRM_DELAY_MS }: CoreOptions) {
+export function createCore({ cloud, clock, notifier = silentNotifier, confirmDelayMs = CONFIRM_DELAY_MS, minOnOffGapMs = MIN_ON_OFF_GAP_MS }: CoreOptions) {
   const slots = new Map<string, StoveSlot>();
   let startTimer: unknown = null;
   let stopped = false;
@@ -123,6 +146,68 @@ export function createCore({ cloud, clock, notifier = silentNotifier, confirmDel
   // The cloud is one per account: an outage is counted once, whichever Stove's read finds it.
   let lastCloudContact = clock.now();
   let outageNotified = false;
+
+  // Writes are capped per account, since the account is what the cloud would block.
+  let writeTimes: number[] = [];
+  let capNotified = false;
+
+  function writesLeft() {
+    const now = clock.now();
+    writeTimes = writeTimes.filter((t) => now - t < HOUR);
+    if (writeTimes.length < MAX_WRITES_PER_HOUR) capNotified = false;
+    return MAX_WRITES_PER_HOUR - writeTimes.length;
+  }
+
+  function capReached() {
+    if (capNotified) return;
+    capNotified = true;
+    notify({
+      kind: "write_cap",
+      title: "Limite di comandi raggiunto",
+      body: `Inviati ${MAX_WRITES_PER_HOUR} comandi nell'ultima ora: i prossimi sono bloccati finché non si libera spazio.`,
+    });
+  }
+
+  /** Records ignitions and shutdowns a read reveals, unless Fuochista sent them since the previous read. */
+  function noticeSwitch(slot: StoveSlot, before: StoveReading | null, beforeAt: number | null) {
+    const after = slot.view.reading;
+    if (!after) return;
+    const now = clock.now();
+    if (!before || beforeAt === null) {
+      // First read (start-up, restart): the past is unknown, so a Stove caught mid-switch counts as having just switched.
+      if (after.state === "starting") slot.lastIgnitionAt ??= now;
+      if (after.state === "shutting_down") slot.lastShutdownAt ??= now;
+      return;
+    }
+    const wasBurning = BURNING_STATES.has(before.state);
+    const isBurning = BURNING_STATES.has(after.state);
+    if (!wasBurning && isBurning && (slot.lastIgnitionAt ?? -Infinity) < beforeAt) slot.lastIgnitionAt = now;
+    const isStopped = after.state === "off" || after.state === "shutting_down";
+    if (wasBurning && isStopped && (slot.lastShutdownAt ?? -Infinity) < beforeAt) slot.lastShutdownAt = now;
+  }
+
+  /** Throws when a protection blocks writing `changes` now. */
+  function guard(slot: StoveSlot, changes: StoveChanges) {
+    const state = slot.view.reading?.state ?? null;
+    const now = clock.now();
+    const minutes = Math.round(minOnOffGapMs / MIN);
+    if (state === "alarm" && !(changes.on === false && Object.keys(changes).length === 1)) {
+      throw new CommandRefusedError("alarm", "La stufa è in allarme: è permesso solo lo spegnimento.");
+    }
+    if (changes.on === true) {
+      if (state !== "off") throw new CommandRefusedError("wrong_state", "La stufa si può accendere solo quando è spenta.");
+      if (slot.lastShutdownAt !== null && now - slot.lastShutdownAt < minOnOffGapMs) {
+        throw new CommandRefusedError("too_soon", `Devono passare almeno ${minutes} minuti dallo spegnimento.`);
+      }
+    }
+    if (changes.on === false && slot.lastIgnitionAt !== null && now - slot.lastIgnitionAt < minOnOffGapMs) {
+      throw new CommandRefusedError("too_soon", `Devono passare almeno ${minutes} minuti dall'accensione.`);
+    }
+    if (writesLeft() <= 0) {
+      capReached();
+      throw new CommandRefusedError("rate_limit", `Limite di ${MAX_WRITES_PER_HOUR} comandi all'ora raggiunto: riprova più tardi.`);
+    }
+  }
 
   function cloudAnswered() {
     lastCloudContact = clock.now();
@@ -165,8 +250,10 @@ export function createCore({ cloud, clock, notifier = silentNotifier, confirmDel
     slot.inFlight ??= (async () => {
       try {
         const reading = await cloud.readStatus(slot.view.id);
+        const { reading: before, readAt: beforeAt } = slot.view;
         slot.view = { ...slot.view, reading, readAt: clock.now(), error: null };
         cloudAnswered();
+        noticeSwitch(slot, before, beforeAt);
         noticeAlarm(slot);
       } catch (err) {
         slot.view = { ...slot.view, error: (err as Error).message };
@@ -180,8 +267,12 @@ export function createCore({ cloud, clock, notifier = silentNotifier, confirmDel
     return slot.inFlight;
   }
 
-  /** Sends a write; a failure isn't fatal, since the confirming read finds the values missing and retries. */
+  /** Sends a write; a failure isn't fatal, since the confirming read finds the values missing and retries. Over the cap it sends nothing. */
   async function send(slot: StoveSlot, changes: StoveChanges) {
+    if (writesLeft() <= 0) return capReached(); // only a confirmation retry gets here: guard() refused new commands
+    writeTimes.push(clock.now());
+    if (changes.on === true) slot.lastIgnitionAt = clock.now();
+    if (changes.on === false) slot.lastShutdownAt = clock.now();
     try {
       await cloud.write(slot.view.id, changes);
       cloudAnswered();
@@ -247,7 +338,7 @@ export function createCore({ cloud, clock, notifier = silentNotifier, confirmDel
       cloudAnswered();
       for (const s of stoves) {
         if (slots.has(s.id)) continue;
-        slots.set(s.id, { view: { id: s.id, name: s.name, reading: null, readAt: null, error: null, command: null }, timer: null, inFlight: null, alarmNotified: false, pendingCommand: null });
+        slots.set(s.id, { view: { id: s.id, name: s.name, reading: null, readAt: null, error: null, command: null }, timer: null, inFlight: null, alarmNotified: false, pendingCommand: null, lastIgnitionAt: null, lastShutdownAt: null });
       }
       await Promise.all([...slots.values()].map(read));
     } catch {
@@ -292,10 +383,14 @@ export function createCore({ cloud, clock, notifier = silentNotifier, confirmDel
       const valid = validateChanges(changes);
       const slot = slots.get(stoveId);
       if (!slot) throw new UnknownStoveError(`unknown stove ${stoveId}`);
+      const toWrite = remaining(slot.view.reading, valid, alreadyThere);
+      // An ignition or shutdown sent after the last read makes that reading's on/off stale: don't trust it to skip one.
+      const lastSwitch = Math.max(slot.lastIgnitionAt ?? -Infinity, slot.lastShutdownAt ?? -Infinity);
+      if (valid.on !== undefined && slot.view.readAt !== null && lastSwitch >= slot.view.readAt) toWrite.on = valid.on;
+      const nothingToDo = Object.keys(toWrite).length === 0;
+      if (!nothingToDo) guard(slot, toWrite); // a refused command leaves the previous one being confirmed
       if (slot.pendingCommand?.timer) clock.clearTimeout(slot.pendingCommand.timer);
       slot.pendingCommand = null;
-      const toWrite = remaining(slot.view.reading, valid, alreadyThere);
-      const nothingToDo = Object.keys(toWrite).length === 0;
       slot.view = { ...slot.view, command: { changes: valid, status: nothingToDo ? "confirmed" : "pending", issuedAt: clock.now() } };
       if (nothingToDo) return slot.view.command!;
       const cmd = { changes: toWrite, retried: false, failedReads: 0, timer: null as unknown };

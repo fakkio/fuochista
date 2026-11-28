@@ -1,5 +1,5 @@
 import type { VapidKeys } from "./notify/push.ts";
-import { CONFIRM_DELAY_MS } from "./core/core.ts";
+import { CONFIRM_DELAY_MS, MIN_ON_OFF_GAP_MS } from "./core/core.ts";
 
 export interface Config {
   port: number;
@@ -12,6 +12,8 @@ export interface Config {
   vapid: VapidKeys | null;
   /** How long after a command its confirming read happens; only the e2e run changes it. */
   confirmDelayMs: number;
+  /** The gap between ignition and shutdown; shortened only on the fake cloud, never against a real Stove. */
+  minOnOffGapMs: number;
 }
 
 /** Loads an optional `.env` file into the environment; without one, the environment alone is used. */
@@ -49,5 +51,6 @@ export function loadConfig({ requireSecret = true, requireCloud = true } = {}): 
     cloud: fake ? { kind: "fake" } : { kind: "klover", email, password },
     vapid: vapidPublic ? { publicKey: vapidPublic, privateKey: vapidPrivate, subject: vapidSubject } : null,
     confirmDelayMs: process.env.CONFIRM_DELAY_MS ? Number(process.env.CONFIRM_DELAY_MS) : CONFIRM_DELAY_MS,
+    minOnOffGapMs: fake && process.env.FAKE_MIN_ON_OFF_GAP_MS ? Number(process.env.FAKE_MIN_ON_OFF_GAP_MS) : MIN_ON_OFF_GAP_MS,
   };
 }

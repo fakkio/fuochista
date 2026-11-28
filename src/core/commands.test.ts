@@ -101,21 +101,12 @@ describe("manual commands", () => {
     cloud.setState("s1", { statusCode: 4 });
     await clock.advance(MIN);
     await core.refresh("s1");
+    await clock.advance(30 * MIN); // the read revealed an ignition: wait out the gap
     await core.command("s1", { on: false });
     expect(cloud.writes("s1")).toEqual([{ on: false }]);
     await clock.advance(30_000);
     expect(commandOf(core)?.status).toBe("confirmed");
     expect(core.stoves()[0].reading?.state).toBe("shutting_down");
-  });
-
-  it("writes an ignition unless the Stove is already starting or on, even when it isn't OFF", async () => {
-    const { core, cloud, clock } = await setup();
-    cloud.setState("s1", { statusCode: 6 }); // shutting down: leaving OFF is not the point
-    await clock.advance(MIN);
-    await core.refresh("s1");
-    await core.command("s1", { on: true });
-    expect(cloud.writes("s1")).toEqual([{ on: true }]);
-    expect(commandOf(core)?.status).toBe("pending");
   });
 
   it("doesn't spend the retry on a confirming read that failed", async () => {
