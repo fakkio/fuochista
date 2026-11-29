@@ -53,6 +53,7 @@ function stoveJson(v: StoveView) {
     fan: r?.fan ?? null,
     waterSetpoint: r?.waterSetpoint ?? null,
     waterTemperature: r?.waterTemperature ?? null,
+    chronoEnabled: r?.chronoEnabled ?? null,
     readAt: v.readAt === null ? null : new Date(v.readAt).toISOString(),
     error: v.error,
     command: v.command === null ? null : commandJson(v.command),
@@ -210,14 +211,17 @@ export function createApp({ db, sessionSecret, secureCookies = true, publicDir =
   }
 
   if (fakeCloud) {
-    // Never mounted against the real cloud: lets e2e tests make the fake Stove ignore commands, or reset it.
+    // Never mounted against the real cloud: lets e2e tests make the fake Stove ignore commands, switch its Chrono, or reset it.
     app.put("/api/dev/fake-cloud", async (c) => {
-      const { ignoreWrites = false, reset = false } = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
-      if (typeof ignoreWrites !== "boolean" || typeof reset !== "boolean") return c.json({ error: "invalid settings" }, 400);
+      const { ignoreWrites = false, reset = false, chronoEnabled } = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+      if (typeof ignoreWrites !== "boolean" || typeof reset !== "boolean" || (chronoEnabled !== undefined && typeof chronoEnabled !== "boolean")) {
+        return c.json({ error: "invalid settings" }, 400);
+      }
       fakeCloud.setIgnoreWrites(ignoreWrites);
-      if (reset) {
+      if (reset || chronoEnabled !== undefined) {
         for (const s of await fakeCloud.listStoves()) {
-          fakeCloud.reset(s.id);
+          if (reset) fakeCloud.reset(s.id);
+          if (chronoEnabled !== undefined) fakeCloud.setState(s.id, { chronoEnabled });
           await core?.refresh(s.id, { force: true });
         }
       }

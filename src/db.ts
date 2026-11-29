@@ -40,6 +40,10 @@ const MIGRATIONS: string[] = [
      auth TEXT NOT NULL,
      created_at TEXT NOT NULL DEFAULT (datetime('now'))
    );`,
+  `CREATE TABLE stove_memory (
+     stove_id TEXT PRIMARY KEY,
+     chrono_switched_off_at TEXT
+   );`,
 ];
 
 /** Opens the SQLite database at `path` (or ":memory:") and applies pending migrations. */

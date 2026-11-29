@@ -25,6 +25,7 @@ button {
 }
 
 .error { color: #dc2626; margin: 0; }
+.warning { color: #b45309; margin: 0.5rem 0; }
 
 .state { font-size: 1.5rem; font-weight: 600; margin: 0.5rem 0; }
 .state[data-state="on"], .state[data-state="starting"] { color: var(--accent); }

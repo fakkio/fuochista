@@ -9,7 +9,7 @@ const JOB_MAX_POLLS = 10;
 /** Refresh the token this long before it expires. */
 const TOKEN_MARGIN_S = 60;
 /** The register each writable field lands on; `on` goes through the ON/OFF values of `status_managed_get`. */
-const WRITE_REGISTERS = { power: "power_set", fan: "vent_front_set", waterSetpoint: "temp_water_set" } as const;
+const WRITE_REGISTERS = { power: "power_set", fan: "vent_front_set", waterSetpoint: "temp_water_set", chronoEnabled: "chrono_general_enable_set" } as const;
 const ON_OFF_REGISTER = "status_managed_get";
 
 export interface AguaClientOptions {
@@ -219,7 +219,7 @@ export function createAguaClient(options: AguaClientOptions): Cloud {
     const key = field === "on" ? ON_OFF_REGISTER : WRITE_REGISTERS[field];
     const r = regs.get(key);
     if (!r) throw new CloudError(`register ${key} missing from the map`);
-    if (field !== "on") return { r, raw: evaluateFormula(r.formula_inverse, value as number) };
+    if (field !== "on") return { r, raw: evaluateFormula(r.formula_inverse, Number(value)) }; // the Chrono's flag writes 0 or 1
     const name = value ? "ON" : "OFF";
     const code = r.enc_val?.find((v) => v.lang === "ENG" && v.description === name)?.value;
     if (code === undefined) throw new CloudError(`register ${key} has no ${name} value`);
@@ -282,6 +282,7 @@ export function createAguaClient(options: AguaClientOptions): Cloud {
         fan: value("vent_front_set"),
         waterSetpoint: value("temp_water_set"),
         waterTemperature: value("temp_water_get"),
+        chronoEnabled: value("chrono_general_enable_set") !== 0,
       };
     },
   };

@@ -9,13 +9,13 @@ export interface FakeCloud extends Cloud {
   writes(stoveId: string): StoveChanges[];
   setState(stoveId: string, changes: Partial<RawState>): void;
   setReachable(reachable: boolean): void;
-  /** Puts a Stove back to its initial state: off, power 3, fan 3, water setpoint 70. */
+  /** Puts a Stove back to its initial state: off, power 3, fan 3, water setpoint 70, Chrono off. */
   reset(stoveId: string): void;
   /** When true, writes complete at the cloud but the Stove doesn't apply them. */
   setIgnoreWrites(ignore: boolean): void;
 }
 
-const INITIAL: RawState = { statusCode: 0, alarmCode: 0, power: 3, fan: 3, waterSetpoint: 70, waterTemperature: 40 };
+const INITIAL: RawState = { statusCode: 0, alarmCode: 0, power: 3, fan: 3, waterSetpoint: 70, waterTemperature: 40, chronoEnabled: false };
 const STATUS_START = 1;
 const STATUS_CLEANING_FINAL = 6;
 

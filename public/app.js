@@ -37,6 +37,7 @@ function render(stove) {
   const error = field("error");
   error.hidden = !stove.error;
   error.textContent = stove.error ? "Il cloud non risponde: lo stato mostrato potrebbe non essere aggiornato." : "";
+  field("chrono").hidden = stove.chronoEnabled !== true;
 }
 
 async function refresh() {

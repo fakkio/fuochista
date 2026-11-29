@@ -7,6 +7,7 @@ import { createFakeCloud } from "./cloud/fake-cloud.ts";
 import { createCore } from "./core/core.ts";
 import { createSettableClock, systemClock } from "./core/clock.ts";
 import { createProgramStore } from "./programs/store.ts";
+import { createStoveMemory } from "./stove-memory.ts";
 import { silentNotifier } from "./notify/notifier.ts";
 import { createPushNotifier } from "./notify/push.ts";
 
@@ -28,6 +29,7 @@ const core = createCore({
   clock: devClock ?? systemClock,
   notifier,
   programs,
+  memory: createStoveMemory(db),
   confirmDelayMs: config.confirmDelayMs,
   minOnOffGapMs: config.minOnOffGapMs,
 });

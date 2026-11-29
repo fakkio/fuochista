@@ -17,6 +17,8 @@ export interface StoveReading {
   fan: number;
   waterSetpoint: number;
   waterTemperature: number;
+  /** Whether the Stove's built-in Chrono is switched on (`chrono_general_enable_set`). */
+  chronoEnabled: boolean;
 }
 
 /** The values a write can change; absent fields are left alone. `on` switches the Stove on (true) or off (false). */
@@ -25,6 +27,8 @@ export interface StoveChanges {
   power?: number;
   fan?: number;
   waterSetpoint?: number;
+  /** Switches the Stove's Chrono on or off. Only the core writes it, never a manual command or a Step. */
+  chronoEnabled?: boolean;
 }
 
 export interface Cloud {

@@ -128,12 +128,27 @@ export interface ProgramSource {
 
 const switchesOff = (o: StepOccurrence) => o.changes.on === false;
 
+/** The memory port: what the core must remember about each Stove across restarts. */
+export interface StoveMemory {
+  /** Whether Fuochista has already switched this Stove's Chrono off once. */
+  chronoSwitchedOff(stoveId: string): boolean;
+  recordChronoSwitchedOff(stoveId: string): void;
+}
+
+/** Remembers in memory only: for tests, and a restart forgets it all. Share one across two cores to simulate a restart. */
+export function inMemoryStoveMemory(): StoveMemory {
+  const chronoOff = new Set<string>();
+  return { chronoSwitchedOff: (id) => chronoOff.has(id), recordChronoSwitchedOff: (id) => void chronoOff.add(id) };
+}
+
 export interface CoreOptions {
   cloud: Cloud;
   clock: Clock;
   notifier?: Notifier;
   /** Where the Active Programs come from; without it the core runs no Steps. */
   programs?: ProgramSource;
+  /** Where the core remembers each Stove across restarts; without it, it forgets them at every start. */
+  memory?: StoveMemory;
   /** How long after a write its confirming read happens; the e2e run shortens it. */
   confirmDelayMs?: number;
   /** The gap between ignition and shutdown; only the e2e run on the fake cloud shortens it. */
@@ -174,9 +189,13 @@ interface StoveSlot {
   /** When the Stove was last switched on or off, by Fuochista or (as a read revealed) from outside. */
   lastIgnitionAt: number | null;
   lastShutdownAt: number | null;
+  /** Whether this run already wrote the Chrono off, so a switch-off that didn't take is not repeated until a restart. */
+  chronoSwitchOffSent: boolean;
+  /** Whether the household was told about the Chrono being on again now. */
+  chronoNotified: boolean;
 }
 
-export function createCore({ cloud, clock, notifier = silentNotifier, programs, confirmDelayMs = CONFIRM_DELAY_MS, minOnOffGapMs = MIN_ON_OFF_GAP_MS }: CoreOptions) {
+export function createCore({ cloud, clock, notifier = silentNotifier, programs, memory = inMemoryStoveMemory(), confirmDelayMs = CONFIRM_DELAY_MS, minOnOffGapMs = MIN_ON_OFF_GAP_MS }: CoreOptions) {
   const slots = new Map<string, StoveSlot>();
   let startTimer: unknown = null;
   let stopped = false;
@@ -278,6 +297,40 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
     slot.alarmNotified = inAlarm;
   }
 
+  /**
+   * Keeps the Chrono from competing with the Programs: switches it off the first time, then only watches it.
+   * The switch-off counts as done, and is never written again, once a read shows the Chrono off.
+   */
+  async function noticeChrono(slot: StoveSlot) {
+    const { reading, id, name } = slot.view;
+    if (!reading) return;
+    if (memory.chronoSwitchedOff(id)) {
+      // Switched back on from the official app or the panel: the household decides, Fuochista only tells them.
+      if (reading.chronoEnabled && !slot.chronoNotified) {
+        notify({
+          kind: "chrono_enabled",
+          tag: `chrono:${id}`,
+          title: "Chrono riattivato",
+          body: `${name}: il Chrono della stufa è di nuovo acceso e si sovrappone ai Programmi. Spegnilo dall'app ufficiale o dal pannello.`,
+        });
+      }
+      slot.chronoNotified = reading.chronoEnabled;
+      return;
+    }
+    if (!reading.chronoEnabled) return memory.recordChronoSwitchedOff(id);
+    // A command or Step under way keeps the Stove: the switch-off waits for a later read.
+    if (slot.chronoSwitchOffSent || slot.pendingCommand || slot.step) return;
+    let cmd: PendingCommand | null;
+    try {
+      cmd = begin(slot, { chronoEnabled: false });
+    } catch (err) {
+      if (err instanceof CommandRefusedError) return; // a protection holds it back: try again at a later read
+      throw err;
+    }
+    slot.chronoSwitchOffSent = true;
+    if (cmd) await dispatch(slot, cmd);
+  }
+
   function schedule(slot: StoveSlot) {
     if (stopped) return;
     if (slot.timer !== null) clock.clearTimeout(slot.timer);
@@ -299,6 +352,7 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
         cloudAnswered();
         noticeSwitch(slot, before, beforeAt);
         noticeAlarm(slot);
+        await noticeChrono(slot);
       } catch (err) {
         slot.view = { ...slot.view, error: (err as Error).message };
         cloudFailed();
@@ -395,6 +449,8 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
     const nothingToDo = Object.keys(toWrite).length === 0;
     if (!nothingToDo) guard(slot, toWrite); // a refused command leaves the previous one being confirmed
     if (slot.pendingCommand?.timer) clock.clearTimeout(slot.pendingCommand.timer);
+    // A Chrono switch-off left unconfirmed is tried again at a later read, so taking over never loses it.
+    if (slot.pendingCommand?.changes.chronoEnabled === false) slot.chronoSwitchOffSent = false;
     slot.pendingCommand = null;
     slot.view = { ...slot.view, command: { changes, status: nothingToDo ? "confirmed" : "pending", issuedAt: clock.now() } };
     if (nothingToDo) return null;
@@ -506,7 +562,7 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
       cloudAnswered();
       for (const s of stoves) {
         if (slots.has(s.id)) continue;
-        slots.set(s.id, { view: { id: s.id, name: s.name, reading: null, readAt: null, error: null, command: null }, timer: null, inFlight: null, alarmNotified: false, pendingCommand: null, step: null, lastIgnitionAt: null, lastShutdownAt: null });
+        slots.set(s.id, { view: { id: s.id, name: s.name, reading: null, readAt: null, error: null, command: null }, timer: null, inFlight: null, alarmNotified: false, pendingCommand: null, step: null, lastIgnitionAt: null, lastShutdownAt: null, chronoSwitchOffSent: false, chronoNotified: false });
       }
       await Promise.all([...slots.values()].map(read));
     } catch {

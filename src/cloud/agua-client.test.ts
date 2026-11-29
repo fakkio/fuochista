@@ -113,6 +113,7 @@ describe("Agua IOT cloud client", () => {
       fan: 0,
       waterSetpoint: 70,
       waterTemperature: 69,
+      chronoEnabled: true, // the household's Chrono was on, as M0 found it
     });
     expect(fake.calls.filter((c) => c.path === "/deviceJobStatus/job-1")).toHaveLength(4);
     expect(fake.calls.find((c) => c.path === "/deviceGetBufferReading")?.body).toEqual({
@@ -236,6 +237,17 @@ describe("Agua IOT cloud client writes", () => {
     expect(writes(fake).map((w) => [(w as { Items: number[] }).Items, (w as { Values: number[] }).Values])).toEqual([
       [[232], [85]],
       [[232], [170]],
+    ]);
+  });
+
+  it("switches the Chrono off and on through chrono_general_enable_set", async () => {
+    const fake = fakeAgua();
+    const c = client(fake);
+    await c.write("dev-a", { chronoEnabled: false });
+    await c.write("dev-a", { chronoEnabled: true });
+    expect(writes(fake).map((w) => [(w as { Items: number[] }).Items, (w as { Values: number[] }).Values])).toEqual([
+      [[32844], [0]],
+      [[32844], [1]],
     ]);
   });
 

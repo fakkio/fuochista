@@ -40,6 +40,7 @@ describe("stoves API", () => {
         fan: 3,
         waterSetpoint: 70,
         waterTemperature: 40,
+        chronoEnabled: false,
         readAt: "2026-11-27T08:00:00.000Z",
         error: null,
         command: null,
@@ -55,6 +56,20 @@ describe("stoves API", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ state: "on", power: 5, readAt: "2026-11-27T08:01:00.000Z" });
     expect(cloud.reads("s1")).toBe(2);
+  });
+
+  it("shows when the Stove's Chrono is on", async () => {
+    const { app, cloud, clock, cookie } = await setup();
+    await clock.advance(60_000);
+    cloud.setState("s1", { chronoEnabled: true });
+    const res = await app.request("/api/stoves/s1/refresh", { method: "POST", headers: { cookie } });
+    expect(await res.json()).toMatchObject({ chronoEnabled: true });
+  });
+
+  it("refuses a manual command that touches the Chrono", async () => {
+    const { app, cloud, cookie } = await setup();
+    expect((await post(app, cookie, { chronoEnabled: true })).status).toBe(400);
+    expect(cloud.writes("s1")).toEqual([]);
   });
 
   it("answers 404 for an unknown Stove and 401 without a session", async () => {
