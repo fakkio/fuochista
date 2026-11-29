@@ -7,6 +7,7 @@ import { CommandRefusedError, InvalidCommandError, UnknownStoveError, type Comma
 import { createProgramStore } from "./programs/store.ts";
 import { validateProgram } from "./programs/validate.ts";
 import type { FakeCloud } from "./cloud/fake-cloud.ts";
+import type { SettableClock } from "./core/clock.ts";
 import { createSubscriptionStore, parseSubscription } from "./notify/subscriptions.ts";
 
 const COOKIE = "fuochista_session";
@@ -35,6 +36,8 @@ export interface AppOptions {
   push?: { publicKey: string };
   /** The in-memory cloud, when running on it: exposes a control route for development and e2e tests. */
   fakeCloud?: FakeCloud;
+  /** The core's clock, when running on the fake cloud: exposes a route that moves it. */
+  devClock?: SettableClock;
 }
 
 const commandJson = (c: CommandView) => ({ changes: c.changes, status: c.status, issuedAt: new Date(c.issuedAt).toISOString() });
@@ -58,7 +61,7 @@ function stoveJson(v: StoveView) {
 
 type Env = { Variables: { userId: number; username: string } };
 
-export function createApp({ db, sessionSecret, secureCookies = true, publicDir = "public", core, push, fakeCloud }: AppOptions) {
+export function createApp({ db, sessionSecret, secureCookies = true, publicDir = "public", core, push, fakeCloud, devClock }: AppOptions) {
   const app = new Hono<Env>();
   // Failed logins per username, in memory: a restart resets them, which is fine at this scale.
   const loginFailures = new Map<string, number[]>();
@@ -218,6 +221,17 @@ export function createApp({ db, sessionSecret, secureCookies = true, publicDir =
           await core?.refresh(s.id, { force: true });
         }
       }
+      return c.body(null, 204);
+    });
+  }
+
+  if (devClock) {
+    // Never mounted against the real cloud: lets e2e tests bring a Step's time forward.
+    app.put("/api/dev/clock", async (c) => {
+      const { now } = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+      const ms = typeof now === "string" ? Date.parse(now) : NaN;
+      if (Number.isNaN(ms)) return c.json({ error: "invalid time" }, 400);
+      devClock.set(ms);
       return c.body(null, 204);
     });
   }

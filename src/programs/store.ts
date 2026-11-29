@@ -54,6 +54,17 @@ export function createProgramStore(db: Database) {
       return row ? { programId: row.program_id, paused: row.paused === 1 } : { programId: null, paused: false };
     },
 
+    /** The Program a Stove follows, with its paused flag; null when it has none. */
+    activeProgram(stoveId: string): { program: Program; paused: boolean } | null {
+      const row = db
+        .prepare(
+          `SELECT p.id, p.name, p.day_groups, a.paused FROM active_programs a
+           JOIN programs p ON p.id = a.program_id WHERE a.stove_id = ?`,
+        )
+        .get(stoveId) as (Row & { paused: number }) | undefined;
+      return row ? { program: toProgram(row), paused: row.paused === 1 } : null;
+    },
+
     setActive(stoveId: string, { programId, paused }: ActiveProgram): void {
       if (programId === null) db.prepare("DELETE FROM active_programs WHERE stove_id = ?").run(stoveId);
       else

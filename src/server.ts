@@ -5,7 +5,8 @@ import { installationId, openDatabase } from "./db.ts";
 import { createAguaClient } from "./cloud/agua-client.ts";
 import { createFakeCloud } from "./cloud/fake-cloud.ts";
 import { createCore } from "./core/core.ts";
-import { systemClock } from "./core/clock.ts";
+import { createSettableClock, systemClock } from "./core/clock.ts";
+import { createProgramStore } from "./programs/store.ts";
 import { silentNotifier } from "./notify/notifier.ts";
 import { createPushNotifier } from "./notify/push.ts";
 
@@ -19,9 +20,19 @@ const cloud =
     ? fakeCloud!
     : createAguaClient({ email: config.cloud.email, password: config.cloud.password, appId: installationId(db) });
 const notifier = config.vapid ? createPushNotifier({ db, vapid: config.vapid }) : silentNotifier;
-const core = createCore({ cloud, clock: systemClock, notifier, confirmDelayMs: config.confirmDelayMs, minOnOffGapMs: config.minOnOffGapMs });
+// On the fake cloud the clock can be moved (e2e tests run a Step without waiting for its time); never against a real Stove.
+const devClock = fakeCloud ? createSettableClock() : undefined;
+const programs = createProgramStore(db);
+const core = createCore({
+  cloud,
+  clock: devClock ?? systemClock,
+  notifier,
+  programs,
+  confirmDelayMs: config.confirmDelayMs,
+  minOnOffGapMs: config.minOnOffGapMs,
+});
 await core.start();
-const app = createApp({ db, sessionSecret: config.sessionSecret, secureCookies: config.secureCookies, core, push: config.vapid ?? undefined, fakeCloud });
+const app = createApp({ db, sessionSecret: config.sessionSecret, secureCookies: config.secureCookies, core, push: config.vapid ?? undefined, fakeCloud, devClock });
 
 serve({ fetch: app.fetch, port: config.port }, ({ port }) => {
   console.log(`fuochista listening on :${port} (${config.cloud.kind} cloud, push ${config.vapid ? "on" : "off"})`);

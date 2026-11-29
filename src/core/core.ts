@@ -1,7 +1,8 @@
 import type { Cloud, StoveChanges, StoveReading, StoveState } from "../cloud/cloud.ts";
-import { RANGES } from "../programs/validate.ts";
+import { RANGES, type DayGroup } from "../programs/validate.ts";
 import type { Clock } from "./clock.ts";
 import { silentNotifier, type Notification, type Notifier } from "../notify/notifier.ts";
+import { occurrencesBetween, type StepOccurrence } from "./steps.ts";
 
 const MIN = 60_000;
 /** Read cadence: sparing when the Stove is off, closer while it is doing something. */
@@ -25,6 +26,10 @@ export const MIN_ON_OFF_GAP_MS = 30 * MIN;
 /** At most this many writes reach the cloud in any rolling hour, across the account. */
 export const MAX_WRITES_PER_HOUR = 20;
 const HOUR = 60 * MIN;
+/** A Step that can't be applied is tried again this often... */
+export const STEP_RETRY_MS = 2 * MIN;
+/** ...for this long after its time, then it is a Skipped Step. A "switch off" Step is tried until it succeeds. */
+export const STEP_GRACE_MS = 15 * MIN;
 
 export interface StoveView {
   id: string;
@@ -110,10 +115,25 @@ function remaining(reading: StoveReading | null, changes: StoveChanges, test: Ch
 /** A command is failed after this many confirming reads that couldn't reach the cloud: a failed read proves nothing, so it never triggers the retry. */
 const MAX_FAILED_CONFIRM_READS = 2;
 
+/** A Stove's Active Program, as far as running its Steps goes. */
+export interface ActiveProgramState {
+  program: { dayGroups: DayGroup[] };
+  paused: boolean;
+}
+
+/** The Program port: which Program each Stove follows. Read at every Step, so edits apply at once. */
+export interface ProgramSource {
+  activeProgram(stoveId: string): ActiveProgramState | null;
+}
+
+const switchesOff = (o: StepOccurrence) => o.changes.on === false;
+
 export interface CoreOptions {
   cloud: Cloud;
   clock: Clock;
   notifier?: Notifier;
+  /** Where the Active Programs come from; without it the core runs no Steps. */
+  programs?: ProgramSource;
   /** How long after a write its confirming read happens; the e2e run shortens it. */
   confirmDelayMs?: number;
   /** The gap between ignition and shutdown; only the e2e run on the fake cloud shortens it. */
@@ -122,23 +142,47 @@ export interface CoreOptions {
 
 export class UnknownStoveError extends Error {}
 
+/** A command being confirmed: what is still meant to change, whether it was retried, its next check. */
+interface PendingCommand {
+  changes: StoveChanges;
+  retried: boolean;
+  failedReads: number;
+  timer: unknown;
+}
+
+/** A Step being applied. */
+interface StepRun {
+  occurrence: StepOccurrence;
+  /** When it becomes a Skipped Step; never for a "switch off" Step. */
+  deadline: number;
+  /** The next attempt, while waiting to try again. */
+  timer: unknown;
+  /** The command it sent, while that is being confirmed. */
+  command: PendingCommand | null;
+}
+
 interface StoveSlot {
   view: StoveView;
   timer: unknown;
   inFlight: Promise<StoveView> | null;
   /** Whether the household was told about the alarm the Stove is in now. */
   alarmNotified: boolean;
-  /** The command being confirmed: what is still meant to change, whether it was retried, its next check. */
-  pendingCommand: { changes: StoveChanges; retried: boolean; failedReads: number; timer: unknown } | null;
+  /** The command being confirmed. */
+  pendingCommand: PendingCommand | null;
+  /** The Step being applied. */
+  step: StepRun | null;
   /** When the Stove was last switched on or off, by Fuochista or (as a read revealed) from outside. */
   lastIgnitionAt: number | null;
   lastShutdownAt: number | null;
 }
 
-export function createCore({ cloud, clock, notifier = silentNotifier, confirmDelayMs = CONFIRM_DELAY_MS, minOnOffGapMs = MIN_ON_OFF_GAP_MS }: CoreOptions) {
+export function createCore({ cloud, clock, notifier = silentNotifier, programs, confirmDelayMs = CONFIRM_DELAY_MS, minOnOffGapMs = MIN_ON_OFF_GAP_MS }: CoreOptions) {
   const slots = new Map<string, StoveSlot>();
   let startTimer: unknown = null;
   let stopped = false;
+  // Steps are looked for once a minute, in the interval since the previous look: none before start-up.
+  let tickTimer: unknown = null;
+  let lastTick: number | null = null;
 
   /** Notifications are best effort: a push failure never breaks a read. */
   const notify = (n: Notification) => void notifier.notify(n).catch(() => {});
@@ -283,9 +327,16 @@ export function createCore({ cloud, clock, notifier = silentNotifier, confirmDel
 
   function settle(slot: StoveSlot, status: CommandStatus) {
     const command = slot.view.command;
+    const pending = slot.pendingCommand;
     slot.pendingCommand = null;
     if (!command) return;
     slot.view = { ...slot.view, command: { ...command, status } };
+    const run = slot.step;
+    if (run && run.command === pending) {
+      run.command = null;
+      if (status === "confirmed") slot.step = null;
+      else stepFailed(slot, run);
+    }
     if (status === "failed") {
       notify({
         kind: "command_unconfirmed",
@@ -332,13 +383,130 @@ export function createCore({ cloud, clock, notifier = silentNotifier, confirmDel
     checkLater(slot, Math.min(IGNITION_RECHECK_MS, deadline - now));
   }
 
+  /**
+   * Makes `changes` the Stove's command, writing only where it differs from the last reading.
+   * Returns what must be sent, or null when the Stove is already there. Throws when a protection refuses it.
+   */
+  function begin(slot: StoveSlot, changes: StoveChanges): PendingCommand | null {
+    const toWrite = remaining(slot.view.reading, changes, alreadyThere);
+    // An ignition or shutdown sent after the last read makes that reading's on/off stale: don't trust it to skip one.
+    const lastSwitch = Math.max(slot.lastIgnitionAt ?? -Infinity, slot.lastShutdownAt ?? -Infinity);
+    if (changes.on !== undefined && slot.view.readAt !== null && lastSwitch >= slot.view.readAt) toWrite.on = changes.on;
+    const nothingToDo = Object.keys(toWrite).length === 0;
+    if (!nothingToDo) guard(slot, toWrite); // a refused command leaves the previous one being confirmed
+    if (slot.pendingCommand?.timer) clock.clearTimeout(slot.pendingCommand.timer);
+    slot.pendingCommand = null;
+    slot.view = { ...slot.view, command: { changes, status: nothingToDo ? "confirmed" : "pending", issuedAt: clock.now() } };
+    if (nothingToDo) return null;
+    const cmd: PendingCommand = { changes: toWrite, retried: false, failedReads: 0, timer: null };
+    slot.pendingCommand = cmd;
+    return cmd;
+  }
+
+  /** Writes a command begun by `begin`, then waits to confirm it. */
+  async function dispatch(slot: StoveSlot, cmd: PendingCommand) {
+    await send(slot, cmd.changes);
+    if (slot.pendingCommand === cmd) checkLater(slot, confirmDelayMs);
+  }
+
+  /** Applies a Step: reads the Stove first, so a change made at the panel since the last read is overwritten as written. */
+  async function applyStep(slot: StoveSlot, run: StepRun) {
+    run.timer = null;
+    if (!followedProgram(slot)) return dropStep(slot); // paused or deactivated since the Step came due
+    await read(slot);
+    if (slot.step !== run) return;
+    if (slot.view.error !== null) return stepFailed(slot, run);
+    let cmd: PendingCommand | null;
+    try {
+      cmd = begin(slot, run.occurrence.changes);
+    } catch (err) {
+      if (err instanceof CommandRefusedError) return stepFailed(slot, run);
+      throw err;
+    }
+    if (!cmd) {
+      slot.step = null;
+      return;
+    }
+    run.command = cmd;
+    await dispatch(slot, cmd);
+  }
+
+  /** Tries a Step again later, or past its grace window gives it up as a Skipped Step. */
+  function stepFailed(slot: StoveSlot, run: StepRun) {
+    if (stopped) return;
+    const now = clock.now();
+    if (now >= run.deadline) {
+      slot.step = null;
+      return stepSkipped(slot, run.occurrence);
+    }
+    run.timer = clock.setTimeout(() => void applyStep(slot, run), Math.min(STEP_RETRY_MS, run.deadline - now));
+  }
+
+  function stepSkipped(slot: StoveSlot, occurrence: StepOccurrence) {
+    notify({
+      kind: "skipped_step",
+      tag: `step:${slot.view.id}`,
+      title: "Passo saltato",
+      body: `${slot.view.name}: il passo delle ${occurrence.time} non è stato applicato.`,
+    });
+  }
+
+  /** The Program a Stove follows now, or null when it has none or it is paused. */
+  function followedProgram(slot: StoveSlot) {
+    const active = programs?.activeProgram(slot.view.id);
+    return active && !active.paused ? active.program : null;
+  }
+
+  function dropStep(slot: StoveSlot) {
+    if (slot.step?.timer) clock.clearTimeout(slot.step.timer);
+    slot.step = null;
+  }
+
+  /** Starts the Steps that came due since the previous look, for every Stove that follows an unpaused Program. */
+  function tick() {
+    tickTimer = null;
+    const now = clock.now();
+    const from = lastTick ?? now;
+    lastTick = now;
+    for (const slot of slots.values()) {
+      const program = followedProgram(slot);
+      if (!program) continue;
+      const before = slot.step;
+      for (const occurrence of occurrencesBetween(program.dayGroups, from, now)) takeStep(slot, occurrence, now);
+      // Only the last Step that came due is applied: after a clock jump, the earlier ones gave way to it.
+      if (slot.step && slot.step !== before) void applyStep(slot, slot.step);
+    }
+    scheduleTick();
+  }
+
+  /** Makes a Step that came due the one the Stove is to be put in, or skips it. */
+  function takeStep(slot: StoveSlot, occurrence: StepOccurrence, now: number) {
+    const previous = slot.step;
+    // A Stove still being switched off by a Step only gives way to an ignition: values alone would leave it on.
+    if (previous && switchesOff(previous.occurrence) && occurrence.changes.on !== true) return stepSkipped(slot, occurrence);
+    const deadline = switchesOff(occurrence) ? Infinity : occurrence.at + STEP_GRACE_MS;
+    if (now >= deadline) return stepSkipped(slot, occurrence); // came due long ago: the clock jumped
+    // A Step still waiting to be applied gives way to the next one; one already sent is left to its confirmation.
+    dropStep(slot);
+    if (previous && !previous.command) stepSkipped(slot, previous.occurrence);
+    slot.step = { occurrence, deadline, timer: null, command: null };
+  }
+
+  /** Looks for Steps again at the next minute boundary: Step times are whole minutes. */
+  function scheduleTick() {
+    if (stopped || !programs) return;
+    lastTick ??= clock.now();
+    tickTimer = clock.setTimeout(tick, MIN - (clock.now() % MIN));
+  }
+
   async function start(): Promise<void> {
+    if (tickTimer === null) scheduleTick();
     try {
       const stoves = await cloud.listStoves();
       cloudAnswered();
       for (const s of stoves) {
         if (slots.has(s.id)) continue;
-        slots.set(s.id, { view: { id: s.id, name: s.name, reading: null, readAt: null, error: null, command: null }, timer: null, inFlight: null, alarmNotified: false, pendingCommand: null, lastIgnitionAt: null, lastShutdownAt: null });
+        slots.set(s.id, { view: { id: s.id, name: s.name, reading: null, readAt: null, error: null, command: null }, timer: null, inFlight: null, alarmNotified: false, pendingCommand: null, step: null, lastIgnitionAt: null, lastShutdownAt: null });
       }
       await Promise.all([...slots.values()].map(read));
     } catch {
@@ -355,9 +523,11 @@ export function createCore({ cloud, clock, notifier = silentNotifier, confirmDel
     stop() {
       stopped = true;
       if (startTimer !== null) clock.clearTimeout(startTimer);
+      if (tickTimer !== null) clock.clearTimeout(tickTimer);
       for (const slot of slots.values()) {
         if (slot.timer !== null) clock.clearTimeout(slot.timer);
         if (slot.pendingCommand?.timer) clock.clearTimeout(slot.pendingCommand.timer);
+        dropStep(slot);
       }
     },
 
@@ -383,20 +553,16 @@ export function createCore({ cloud, clock, notifier = silentNotifier, confirmDel
       const valid = validateChanges(changes);
       const slot = slots.get(stoveId);
       if (!slot) throw new UnknownStoveError(`unknown stove ${stoveId}`);
-      const toWrite = remaining(slot.view.reading, valid, alreadyThere);
-      // An ignition or shutdown sent after the last read makes that reading's on/off stale: don't trust it to skip one.
-      const lastSwitch = Math.max(slot.lastIgnitionAt ?? -Infinity, slot.lastShutdownAt ?? -Infinity);
-      if (valid.on !== undefined && slot.view.readAt !== null && lastSwitch >= slot.view.readAt) toWrite.on = valid.on;
-      const nothingToDo = Object.keys(toWrite).length === 0;
-      if (!nothingToDo) guard(slot, toWrite); // a refused command leaves the previous one being confirmed
-      if (slot.pendingCommand?.timer) clock.clearTimeout(slot.pendingCommand.timer);
-      slot.pendingCommand = null;
-      slot.view = { ...slot.view, command: { changes: valid, status: nothingToDo ? "confirmed" : "pending", issuedAt: clock.now() } };
-      if (nothingToDo) return slot.view.command!;
-      const cmd = { changes: toWrite, retried: false, failedReads: 0, timer: null as unknown };
-      slot.pendingCommand = cmd;
-      await send(slot, toWrite);
-      if (slot.pendingCommand === cmd) checkLater(slot, confirmDelayMs);
+      const cmd = begin(slot, valid);
+      // The household took over: a Step being retried gives way until the next one. A "switch off" Step
+      // doesn't, so the Stove is never left on; if its command was being confirmed, it checks again later.
+      const run = slot.step;
+      if (run && !switchesOff(run.occurrence)) dropStep(slot);
+      else if (run?.command) {
+        run.command = null;
+        stepFailed(slot, run);
+      }
+      if (cmd) await dispatch(slot, cmd);
       return slot.view.command!;
     },
   };
