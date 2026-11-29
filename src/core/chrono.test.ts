@@ -100,6 +100,8 @@ describe("Stove Chrono", () => {
     await first.clock.advance(30 * MIN);
     expect(cloud.writes("s1")).toEqual([{ chronoEnabled: false }, { chronoEnabled: false }]); // one retry, like any command
     expect(first.notifier.sent.map((n) => n.kind)).toEqual(["command_unconfirmed"]);
+    expect(first.notifier.sent[0].title).toBe("Chrono non spento"); // not mistaken for a command the household sent
+    expect(first.notifier.sent[0].body).toMatch(/Basement.*Chrono/);
     first.core.stop();
 
     cloud.setIgnoreWrites(false);

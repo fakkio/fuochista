@@ -392,11 +392,15 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
       else stepFailed(slot, run);
     }
     if (status === "failed") {
+      // Fuochista's own Chrono switch-off says so: nobody in the household sent it.
+      const chrono = command.changes.chronoEnabled === false;
       notify({
         kind: "command_unconfirmed",
         tag: `command:${slot.view.id}`,
-        title: "Comando non confermato",
-        body: `${slot.view.name}: la stufa non ha confermato il comando. Controlla lo stato.`,
+        title: chrono ? "Chrono non spento" : "Comando non confermato",
+        body: chrono
+          ? `${slot.view.name}: il Chrono della stufa non si è spento. Spegnilo dall'app ufficiale o dal pannello.`
+          : `${slot.view.name}: la stufa non ha confermato il comando. Controlla lo stato.`,
       });
     }
   }

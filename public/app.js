@@ -59,6 +59,12 @@ const COMMAND_LABELS = {
   confirmed: "Confermato",
   failed: "Non confermato: controlla la stufa",
 };
+// Fuochista's own Chrono switch-off is labelled as such, so nobody takes it for a command they sent.
+const CHRONO_LABELS = {
+  pending: "Spegnimento Chrono in attesa di conferma…",
+  confirmed: "Spegnimento Chrono: confermato",
+  failed: "Il Chrono non si è spento: spegnilo dall'app ufficiale o dal pannello",
+};
 const COMMAND_POLL_MS = 2000;
 const valuesForm = document.getElementById("values");
 const commandStatus = document.querySelector('[data-testid="command-status"]');
@@ -80,7 +86,8 @@ function renderControls(stove) {
   }
   const status = stove.command?.status ?? "";
   commandStatus.dataset.status = status;
-  commandStatus.textContent = COMMAND_LABELS[status] ?? "";
+  const labels = stove.command?.changes.chronoEnabled === false ? CHRONO_LABELS : COMMAND_LABELS;
+  commandStatus.textContent = labels[status] ?? "";
   clearTimeout(pollTimer);
   // While a command waits for its confirming read, follow the service's view (this doesn't read the cloud).
   if (status === "pending") pollTimer = setTimeout(pollStove, COMMAND_POLL_MS);
