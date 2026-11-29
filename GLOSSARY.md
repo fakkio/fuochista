@@ -33,5 +33,5 @@ The one **Program** whose **Steps** Fuochista is currently following. Several Pr
 _Avoid_: current schedule, enabled program
 
 **Skipped Step**:
-A **Step** that could not be applied within its grace window (the cloud was unreachable or the service was down). It is not replayed later; the household is notified.
+A **Step** that could not be applied within its 15-minute grace window (the cloud was unreachable, a protection kept refusing it, or the next Step came first). It is not replayed later; the household is notified. A "switch off" Step is never skipped: it is retried until it succeeds. Steps that fell while the service was down are not replayed either.
 _Avoid_: missed step, failed step
