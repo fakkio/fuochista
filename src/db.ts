@@ -44,6 +44,8 @@ const MIGRATIONS: string[] = [
      stove_id TEXT PRIMARY KEY,
      chrono_switched_off_at TEXT
    );`,
+  `ALTER TABLE stove_memory ADD COLUMN last_ignition_at INTEGER;
+   ALTER TABLE stove_memory ADD COLUMN last_shutdown_at INTEGER;`,
 ];
 
 /** Opens the SQLite database at `path` (or ":memory:") and applies pending migrations. */

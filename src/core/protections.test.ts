@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { CommandRefusedError, createCore } from "./core.ts";
-import { createFakeCloud } from "../cloud/fake-cloud.ts";
-import { createFakeClock } from "../testing/fake-clock.ts";
+import { CommandRefusedError, createCore, inMemoryStoveMemory, type StoveMemory } from "./core.ts";
+import { createFakeCloud, type FakeCloud } from "../cloud/fake-cloud.ts";
+import { createFakeClock, type FakeClock } from "../testing/fake-clock.ts";
 import { createFakeNotifier } from "../testing/fake-notifier.ts";
+import { openDatabase } from "../db.ts";
+import { createStoveMemory } from "../stove-memory.ts";
 
 const MIN = 60_000;
 
@@ -89,6 +91,74 @@ describe("30 minutes between ignition and shutdown", () => {
     await core.refresh("s1", { force: true });
     expect(await refusal(core.command("s1", { on: true }))).toBe("too_soon");
     core.stop();
+  });
+
+  describe.each([
+    ["in memory", inMemoryStoveMemory],
+    ["in SQLite", () => createStoveMemory(openDatabase(":memory:"))],
+  ])("across a restart, remembered %s", (_, createMemory: () => StoveMemory) => {
+    /** A core on a shared clock, cloud and memory, as the service is after a restart. */
+    async function boot(clock: FakeClock, cloud: FakeCloud, memory: StoveMemory) {
+      const core = createCore({ cloud, clock, memory });
+      await core.start();
+      return core;
+    }
+
+    it("refuses an ignition 29 minutes after a shutdown sent before the restart, accepts it at 30", async () => {
+      const clock = createFakeClock(Date.parse("2026-11-27T08:00:00Z"));
+      const cloud = createFakeCloud([{ id: "s1", name: "Basement" }]);
+      const memory = createMemory();
+      cloud.setState("s1", { statusCode: 4 });
+      const first = await boot(clock, cloud, memory);
+      await clock.advance(30 * MIN);
+      await first.command("s1", { on: false });
+      first.stop();
+
+      cloud.setState("s1", { statusCode: 0 }); // the shutdown finished while the service was down
+      await clock.advance(29 * MIN);
+      const core = await boot(clock, cloud, memory);
+      expect(await refusal(core.command("s1", { on: true }))).toBe("too_soon");
+      await clock.advance(MIN);
+      await core.command("s1", { on: true });
+      expect(cloud.writes("s1")).toEqual([{ on: false }, { on: true }]);
+      core.stop();
+    });
+
+    it("refuses a shutdown 29 minutes after an ignition sent before the restart, accepts it at 30", async () => {
+      const clock = createFakeClock(Date.parse("2026-11-27T08:00:00Z"));
+      const cloud = createFakeCloud([{ id: "s1", name: "Basement" }]);
+      const memory = createMemory();
+      const first = await boot(clock, cloud, memory);
+      await first.command("s1", { on: true });
+      first.stop();
+
+      cloud.setState("s1", { statusCode: 4 }); // the ignition finished while the service was down
+      await clock.advance(29 * MIN);
+      const core = await boot(clock, cloud, memory);
+      expect(await refusal(core.command("s1", { on: false }))).toBe("too_soon");
+      await clock.advance(MIN);
+      await core.command("s1", { on: false });
+      expect(cloud.writes("s1")).toEqual([{ on: true }, { on: false }]);
+      core.stop();
+    });
+
+    it("remembers a shutdown from outside Fuochista that a read revealed before the restart", async () => {
+      const clock = createFakeClock(Date.parse("2026-11-27T08:00:00Z"));
+      const cloud = createFakeCloud([{ id: "s1", name: "Basement" }]);
+      const memory = createMemory();
+      cloud.setState("s1", { statusCode: 4 });
+      const first = await boot(clock, cloud, memory);
+      await clock.advance(MIN);
+      cloud.setState("s1", { statusCode: 6 }); // switched off at the panel
+      await first.refresh("s1", { force: true });
+      first.stop();
+
+      cloud.setState("s1", { statusCode: 0 });
+      await clock.advance(29 * MIN);
+      const core = await boot(clock, cloud, memory);
+      expect(await refusal(core.command("s1", { on: true }))).toBe("too_soon");
+      core.stop();
+    });
   });
 
   it("keeps confirming the previous command when a new one is refused", async () => {
