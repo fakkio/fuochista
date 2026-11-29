@@ -3,10 +3,11 @@ const DAYS = [
   ["mon", "Lun"], ["tue", "Mar"], ["wed", "Mer"], ["thu", "Gio"], ["fri", "Ven"], ["sat", "Sab"], ["sun", "Dom"],
 ];
 const DAY_NAMES = { mon: "lunedì", tue: "martedì", wed: "mercoledì", thu: "giovedì", fri: "venerdì", sat: "sabato", sun: "domenica" };
+// Each Step field with its label and the key of the Stove range that bounds it.
 const FIELDS = [
-  ["power", "Potenza", 1, 5],
-  ["fan", "Ventola", 0, 6],
-  ["waterTemperature", "Temperatura acqua", 55, 80],
+  ["power", "Potenza", "power"],
+  ["fan", "Ventola", "fan"],
+  ["waterTemperature", "Temperatura acqua", "waterSetpoint"],
 ];
 const FIELD_NAMES = { power: "la potenza", fan: "la ventola", waterTemperature: "la temperatura dell'acqua" };
 
@@ -17,11 +18,14 @@ const pauseButton = document.getElementById("pause");
 const editor = document.getElementById("program-editor");
 const groupsBox = document.getElementById("day-groups");
 const errorBox = editor.querySelector('[role="alert"]');
+const activationError = section.querySelector('[data-testid="activation-error"]');
 
 let programs = [];
 let active = { programId: null, paused: false };
 let editingId = null;
 let stoveId = null;
+/** The Stove's ranges, as the service reports them. */
+let ranges = null;
 
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -68,6 +72,9 @@ async function load() {
 async function setActive(programId, paused) {
   const res = await api("PUT", stovePath("/active-program"), { programId, paused });
   if (res.ok) active = res.json;
+  // A Program saved under wider ranges can't be followed until it is edited to fit.
+  activationError.textContent = res.ok ? "" : (res.json.problems ?? [{}]).map(describe).join(" ");
+  activationError.hidden = res.ok;
   renderList();
 }
 
@@ -90,9 +97,10 @@ function stepRow(step, index) {
     el("option", { value: "set", textContent: "Solo valori" }),
   );
   select.value = action;
-  const values = FIELDS.map(([name, label, min, max]) =>
-    el("label", {}, label, el("input", { name, type: "number", min, max, step: 1, value: step[name] ?? "" })),
-  );
+  const values = FIELDS.map(([name, label, rangeKey]) => {
+    const { min, max } = ranges[rangeKey];
+    return el("label", {}, label, el("input", { name, type: "number", min, max, step: 1, value: step[name] ?? "" }));
+  });
   const syncValues = () => values.forEach((v) => (v.hidden = select.value === "off"));
   select.addEventListener("change", syncValues);
   syncValues();
@@ -208,5 +216,6 @@ document.getElementById("cancel-edit").addEventListener("click", () => (editor.h
 
 const stoves = await (await fetch("/api/stoves")).json();
 stoveId = stoves[0]?.id ?? null;
+ranges = stoves[0]?.ranges ?? null;
 if (stoveId) await load();
 else section.hidden = true;

@@ -3,7 +3,7 @@ import { createApp } from "./app.ts";
 import { openDatabase } from "./db.ts";
 import { createUser } from "./auth.ts";
 import { createCore } from "./core/core.ts";
-import { createFakeCloud } from "./cloud/fake-cloud.ts";
+import { createFakeCloud, type FakeStove } from "./cloud/fake-cloud.ts";
 import { createFakeClock } from "./testing/fake-clock.ts";
 
 const SECRET = "test-session-secret-at-least-32-chars!";
@@ -13,12 +13,17 @@ const WINTER = {
   dayGroups: [{ days: ["mon", "tue"], steps: [{ time: "22:00", off: true }, { time: "06:00", on: true, power: 3 }] }],
 };
 
-async function setup() {
-  const db = openDatabase(":memory:");
-  const core = createCore({ cloud: createFakeCloud([{ id: "s1", name: "Basement" }, { id: "s2", name: "Garage" }]), clock: createFakeClock(0) });
+/** A Stove that accepts water temperatures only up to 70 °C. */
+const COOLER = { power: { min: 1, max: 5 }, fan: { min: 1, max: 6 }, waterSetpoint: { min: 55, max: 70 } };
+
+/** Starts the service on `db`; a database passed in stands for the same house after a restart. */
+async function setup({ db = undefined as ReturnType<typeof openDatabase> | undefined, stoves = [{ id: "s1", name: "Basement" }, { id: "s2", name: "Garage" }] as FakeStove[] } = {}) {
+  const restarted = db !== undefined;
+  db ??= openDatabase(":memory:");
+  const core = createCore({ cloud: createFakeCloud(stoves), clock: createFakeClock(0) });
   await core.start();
   const app = createApp({ db, sessionSecret: SECRET, secureCookies: false, core });
-  await createUser(db, "anna", "correct horse");
+  if (!restarted) await createUser(db, "anna", "correct horse");
   const login = await app.request("/api/login", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -33,7 +38,7 @@ async function setup() {
     });
     return { status: res.status, json: res.status === 204 ? null : await res.json() };
   };
-  return { call };
+  return { call, db };
 }
 
 describe("programs API", () => {
@@ -72,6 +77,36 @@ describe("programs API", () => {
     const { json } = await call("POST", "/api/stoves/s1/programs", WINTER);
     expect((await call("PUT", `/api/stoves/s1/programs/${json.id}`, bad)).status).toBe(400);
     expect((await call("GET", `/api/stoves/s1/programs/${json.id}`)).json.name).toBe("Inverno");
+  });
+
+  it("checks a Program against the ranges of its own Stove", async () => {
+    const { call } = await setup({ stoves: [{ id: "s1", name: "Basement" }, { id: "s2", name: "Garage", ranges: COOLER }] });
+    const warm = { name: "Caldo", dayGroups: [{ days: ["mon"], steps: [{ time: "07:00", waterTemperature: 75 }] }] };
+    expect((await call("POST", "/api/stoves/s1/programs", warm)).status).toBe(201);
+    const refused = await call("POST", "/api/stoves/s2/programs", warm);
+    expect(refused.status).toBe(400);
+    expect(refused.json.problems).toEqual([{ code: "out_of_range", group: 0, time: "07:00", field: "waterTemperature", min: 55, max: 70 }]);
+  });
+
+  it("refuses to activate or resume a saved Program its Stove's ranges no longer allow, but lets it be paused", async () => {
+    const before = await setup();
+    const warm = { name: "Caldo", dayGroups: [{ days: ["mon"], steps: [{ time: "07:00", waterTemperature: 75 }] }] };
+    const { json: program } = await before.call("POST", "/api/stoves/s1/programs", warm);
+    const { json: other } = await before.call("POST", "/api/stoves/s1/programs", { ...warm, name: "Caldo 2" });
+    await before.call("PUT", "/api/stoves/s1/active-program", { programId: program.id });
+
+    // After a restart, the Stove's register map declares a lower maximum.
+    const { call } = await setup({ db: before.db, stoves: [{ id: "s1", name: "Basement", ranges: COOLER }] });
+    // Choosing another Program is checked even when it is chosen paused.
+    expect((await call("PUT", "/api/stoves/s1/active-program", { programId: other.id, paused: true })).status).toBe(400);
+    expect((await call("PUT", "/api/stoves/s1/active-program", { programId: program.id, paused: true })).json.paused).toBe(true);
+    const resumed = await call("PUT", "/api/stoves/s1/active-program", { programId: program.id });
+    expect(resumed.status).toBe(400);
+    expect(resumed.json).toEqual({
+      error: "invalid program",
+      problems: [{ code: "out_of_range", group: 0, time: "07:00", field: "waterTemperature", min: 55, max: 70 }],
+    });
+    expect((await call("GET", "/api/stoves/s1/active-program")).json).toEqual({ programId: program.id, paused: true });
   });
 
   it("activates a Program for a Stove, pauses and resumes it", async () => {

@@ -94,12 +94,23 @@ function client(fake: ReturnType<typeof fakeAgua>, password = "secret") {
 }
 
 describe("Agua IOT cloud client", () => {
-  it("lists the account's Stoves", async () => {
+  it("lists the account's Stoves with the ranges their register map declares", async () => {
     const fake = fakeAgua({ devices: ["dev-a", "dev-b"] });
+    // As M0 found them: the map's fan min 1 is wrong (0 works), but correcting it is the core's job.
+    const ranges = { power: { min: 1, max: 5 }, fan: { min: 1, max: 6 }, waterSetpoint: { min: 55, max: 80 } };
     expect(await client(fake).listStoves()).toEqual([
-      { id: "dev-a", name: "Stove dev-a" },
-      { id: "dev-b", name: "Stove dev-b" },
+      { id: "dev-a", name: "Stove dev-a", ranges },
+      { id: "dev-b", name: "Stove dev-b", ranges },
     ]);
+  });
+
+  it("fetches the register map once, whether listing the Stoves or reading them", async () => {
+    const fake = fakeAgua();
+    const c = client(fake);
+    await c.listStoves();
+    await c.readStatus("dev-a");
+    await c.listStoves();
+    expect(fake.calls.filter((call) => call.path === "/deviceGetRegistersMap")).toHaveLength(1);
   });
 
   it("reads and decodes the Stove's status, polling the job until it completes", async () => {

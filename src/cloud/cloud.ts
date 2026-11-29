@@ -2,9 +2,27 @@
 
 export type StoveState = "off" | "starting" | "on" | "shutting_down" | "alarm" | "unknown";
 
+export interface ValueRange {
+  min: number;
+  max: number;
+}
+
+/** Whether a value is an integer inside the range. */
+export const inRange = (value: unknown, { min, max }: ValueRange): value is number =>
+  Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
+
+/** The values a Stove accepts for each setpoint, inclusive. */
+export interface StoveRanges {
+  power: ValueRange;
+  fan: ValueRange;
+  waterSetpoint: ValueRange;
+}
+
 export interface StoveInfo {
   id: string;
   name: string;
+  /** The ranges the Stove's register map declares (`set_min`/`set_max`): not always right, so the core corrects them. */
+  ranges: StoveRanges;
 }
 
 export interface StoveReading {

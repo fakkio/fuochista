@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { validateProgram } from "./validate.ts";
+import type { StoveRanges } from "../cloud/cloud.ts";
+
+// The household Stove's ranges, Fuochista's overrides applied (fan 0 allowed).
+const ranges: StoveRanges = { power: { min: 1, max: 5 }, fan: { min: 0, max: 6 }, waterSetpoint: { min: 55, max: 80 } };
+const validate = (input: unknown, r: StoveRanges = ranges) => validateProgram(input, r);
 
 const weekdays = ["mon", "tue", "wed", "thu", "fri"];
 
 describe("Program validation", () => {
   it("accepts a well-formed Program", () => {
-    const result = validateProgram({
+    const result = validate({
       name: "Inverno",
       dayGroups: [
         {
@@ -25,7 +30,7 @@ describe("Program validation", () => {
   });
 
   it("sorts each day group's Steps by time", () => {
-    const result = validateProgram({
+    const result = validate({
       name: "P",
       dayGroups: [{ days: ["mon"], steps: [{ time: "20:00", off: true }, { time: "07:00", on: true }] }],
     });
@@ -33,11 +38,11 @@ describe("Program validation", () => {
   });
 
   it("requires a name", () => {
-    expect(validateProgram({ name: "  ", dayGroups: [] })).toEqual({ ok: false, problems: [{ code: "name_required" }] });
+    expect(validate({ name: "  ", dayGroups: [] })).toEqual({ ok: false, problems: [{ code: "name_required" }] });
   });
 
   it("rejects a weekday in two day groups", () => {
-    const result = validateProgram({
+    const result = validate({
       name: "P",
       dayGroups: [
         { days: ["mon", "tue"], steps: [] },
@@ -48,7 +53,7 @@ describe("Program validation", () => {
   });
 
   it("rejects unknown weekdays and malformed times", () => {
-    const result = validateProgram({
+    const result = validate({
       name: "P",
       dayGroups: [{ days: ["xyz"], steps: [{ time: "24:00", off: true }, { time: "7:5", on: true }] }],
     });
@@ -56,7 +61,7 @@ describe("Program validation", () => {
   });
 
   it("rejects an empty Step, two Steps at the same time, and switch off mixed with values", () => {
-    const result = validateProgram({
+    const result = validate({
       name: "P",
       dayGroups: [{ days: ["mon"], steps: [{ time: "07:00" }, { time: "08:00", off: true, power: 2 }, { time: "09:00", power: 2 }, { time: "09:00", fan: 1 }] }],
     });
@@ -72,7 +77,7 @@ describe("Program validation", () => {
     ["waterTemperature", 81, 55, 80],
     ["power", 2.5, 1, 5],
   ])("rejects %s = %s (allowed %s–%s)", (field, value, min, max) => {
-    const result = validateProgram({ name: "P", dayGroups: [{ days: ["mon"], steps: [{ time: "07:00", [field]: value }] }] });
+    const result = validate({ name: "P", dayGroups: [{ days: ["mon"], steps: [{ time: "07:00", [field]: value }] }] });
     expect(result).toEqual({ ok: false, problems: [{ code: "out_of_range", group: 0, time: "07:00", field, min, max }] });
   });
 
@@ -84,12 +89,26 @@ describe("Program validation", () => {
     ["waterTemperature", 55],
     ["waterTemperature", 80],
   ])("accepts %s = %s at the edge of its range", (field, value) => {
-    expect(validateProgram({ name: "P", dayGroups: [{ days: ["mon"], steps: [{ time: "07:00", [field]: value }] }] }).ok).toBe(true);
+    expect(validate({ name: "P", dayGroups: [{ days: ["mon"], steps: [{ time: "07:00", [field]: value }] }] }).ok).toBe(true);
+  });
+
+  it("checks the values against the given Stove's ranges", () => {
+    const other: StoveRanges = { power: { min: 1, max: 9 }, fan: { min: 1, max: 3 }, waterSetpoint: { min: 40, max: 70 } };
+    const program = (step: object) => ({ name: "P", dayGroups: [{ days: ["mon"], steps: [{ time: "07:00", ...step }] }] });
+    expect(validate(program({ power: 8, fan: 1, waterTemperature: 40 }), other).ok).toBe(true);
+    expect(validate(program({ fan: 0 }), other)).toEqual({
+      ok: false,
+      problems: [{ code: "out_of_range", group: 0, time: "07:00", field: "fan", min: 1, max: 3 }],
+    });
+    expect(validate(program({ waterTemperature: 75 }), other)).toEqual({
+      ok: false,
+      problems: [{ code: "out_of_range", group: 0, time: "07:00", field: "waterTemperature", min: 40, max: 70 }],
+    });
   });
 
   describe("ignition and shutdown at least 30 minutes apart", () => {
     const tooClose = (dayGroups: unknown) => {
-      const result = validateProgram({ name: "P", dayGroups });
+      const result = validate({ name: "P", dayGroups });
       return result.ok ? [] : result.problems.filter((p) => p.code === "too_close");
     };
 

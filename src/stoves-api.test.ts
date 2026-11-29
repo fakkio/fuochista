@@ -35,6 +35,8 @@ describe("stoves API", () => {
       {
         id: "s1",
         name: "Basement",
+        // What the PWA offers: the Stove's declared ranges, fan 0 allowed by Fuochista.
+        ranges: { power: { min: 1, max: 5 }, fan: { min: 0, max: 6 }, waterSetpoint: { min: 55, max: 80 } },
         state: "off",
         power: 3,
         fan: 3,

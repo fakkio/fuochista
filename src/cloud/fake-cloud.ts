@@ -1,4 +1,4 @@
-import { CloudUnreachableError, CloudError, stateFromCodes, type Cloud, type StoveChanges, type StoveInfo, type StoveReading } from "./cloud.ts";
+import { CloudUnreachableError, CloudError, stateFromCodes, type Cloud, type StoveChanges, type StoveInfo, type StoveRanges, type StoveReading } from "./cloud.ts";
 
 type RawState = Omit<StoveReading, "state">;
 
@@ -19,11 +19,18 @@ const INITIAL: RawState = { statusCode: 0, alarmCode: 0, power: 3, fan: 3, water
 const STATUS_START = 1;
 const STATUS_CLEANING_FINAL = 6;
 
+/** The ranges the household Stove's register map declares (fan min 1, though 0 works). */
+export const DECLARED_RANGES: StoveRanges = { power: { min: 1, max: 5 }, fan: { min: 1, max: 6 }, waterSetpoint: { min: 55, max: 80 } };
+
+/** A fake Stove; without ranges, it declares the household Stove's. */
+export type FakeStove = Omit<StoveInfo, "ranges"> & { ranges?: StoveRanges };
+
 /**
  * An in-memory cloud for tests and local development. A write switches the Stove to START
  * (on) or CLEANING FINAL (off) and sets its values; later tickets grow the full state machine.
  */
-export function createFakeCloud(stoves: StoveInfo[] = [{ id: "fake-1", name: "Stove" }]): FakeCloud {
+export function createFakeCloud(fakeStoves: FakeStove[] = [{ id: "fake-1", name: "Stove" }]): FakeCloud {
+  const stoves: StoveInfo[] = fakeStoves.map((s) => ({ ranges: DECLARED_RANGES, ...s }));
   const states = new Map(stoves.map((s) => [s.id, { ...INITIAL }]));
   const readCounts = new Map<string, number>();
   const writeLog = new Map<string, StoveChanges[]>();
@@ -43,7 +50,7 @@ export function createFakeCloud(stoves: StoveInfo[] = [{ id: "fake-1", name: "St
   return {
     async listStoves() {
       ensureReachable();
-      return stoves.map((s) => ({ ...s }));
+      return stoves.map((s) => structuredClone(s));
     },
     async readStatus(stoveId) {
       ensureReachable();

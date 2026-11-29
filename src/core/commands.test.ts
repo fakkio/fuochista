@@ -146,6 +146,19 @@ describe("manual commands", () => {
     expect(cloud.writes("s1")).toEqual([]);
   });
 
+  it("checks commands against the Stove's own ranges, still allowing fan 0 where the map says min 1", async () => {
+    const clock = createFakeClock(Date.parse("2026-11-27T08:00:00Z"));
+    const ranges = { power: { min: 1, max: 9 }, fan: { min: 1, max: 3 }, waterSetpoint: { min: 40, max: 70 } };
+    const cloud = createFakeCloud([{ id: "s1", name: "Basement", ranges }]);
+    const core = createCore({ cloud, clock });
+    await core.start();
+    expect(core.stoves()[0].ranges).toEqual({ ...ranges, fan: { min: 0, max: 3 } });
+    await core.command("s1", { power: 8, fan: 0, waterSetpoint: 40 });
+    await expect(core.command("s1", { waterSetpoint: 75 })).rejects.toThrow("waterSetpoint must be an integer from 40 to 70");
+    await expect(core.command("s1", { fan: 4 })).rejects.toThrow(InvalidCommandError);
+    expect(cloud.writes("s1")).toEqual([{ power: 8, fan: 0, waterSetpoint: 40 }]);
+  });
+
   it("accepts the range boundaries, fan 0 included", async () => {
     const { core, cloud } = await setup();
     await core.command("s1", { power: 1, fan: 0, waterSetpoint: 55 });

@@ -21,6 +21,8 @@ describe("Stove status", () => {
       {
         id: "s1",
         name: "Basement",
+        // The household Stove's declared ranges, fan 0 allowed by Fuochista.
+        ranges: { power: { min: 1, max: 5 }, fan: { min: 0, max: 6 }, waterSetpoint: { min: 55, max: 80 } },
         readAt: clock.now(),
         error: null,
         command: null,

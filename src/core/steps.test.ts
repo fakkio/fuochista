@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createCore } from "./core.ts";
-import { createFakeCloud } from "../cloud/fake-cloud.ts";
+import { createFakeCloud, type FakeStove } from "../cloud/fake-cloud.ts";
 import { createFakeClock } from "../testing/fake-clock.ts";
 import { createFakeNotifier } from "../testing/fake-notifier.ts";
 import { createFakePrograms } from "../testing/fake-programs.ts";
@@ -12,7 +12,7 @@ const EVERY_DAY = [...WEEKDAYS];
 /** Monday 30 November 2026, 07:00 in Rome (UTC+1). */
 const MONDAY_7AM = Date.parse("2026-11-30T06:00:00Z");
 
-async function setup({ start = MONDAY_7AM, stoves = [{ id: "s1", name: "Basement" }] } = {}) {
+async function setup({ start = MONDAY_7AM, stoves = [{ id: "s1", name: "Basement" }] as FakeStove[] } = {}) {
   const clock = createFakeClock(start);
   const cloud = createFakeCloud(stoves);
   const notifier = createFakeNotifier();
@@ -101,6 +101,17 @@ describe("Steps that can't be applied", () => {
     expect(skipped(s)).toEqual([expect.objectContaining({ body: expect.stringContaining("08:00") })]);
     s.cloud.setReachable(true);
     await until(s, "09:00");
+    expect(s.cloud.writes("s1")).toEqual([]);
+    expect(skipped(s)).toHaveLength(1);
+  });
+
+  it("skips at once, writing nothing, a Step with a value outside the Stove's ranges", async () => {
+    const ranges = { power: { min: 1, max: 5 }, fan: { min: 1, max: 6 }, waterSetpoint: { min: 55, max: 70 } };
+    const s = await setup({ stoves: [{ id: "s1", name: "Basement", ranges }] });
+    follow(s, [{ time: "08:00", power: 4, waterTemperature: 75 }]);
+    await until(s, "08:00");
+    expect(skipped(s)).toEqual([expect.objectContaining({ body: expect.stringContaining("fuori dai limiti") })]);
+    await until(s, "08:30");
     expect(s.cloud.writes("s1")).toEqual([]);
     expect(skipped(s)).toHaveLength(1);
   });

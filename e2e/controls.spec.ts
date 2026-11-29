@@ -32,7 +32,7 @@ test("sets power, fan (0 included) and water temperature, pending until confirme
   await expect(status.getByTestId("water-setpoint")).toHaveText("75 °C");
 });
 
-test("offers only values inside Fuochista's ranges", async ({ page }) => {
+test("offers only values inside the Stove's ranges", async ({ page }) => {
   await logIn(page);
   const controls = page.getByRole("region", { name: "Comandi" });
   await expect(controls.getByLabel("Potenza")).toHaveValue("3"); // filled and showing the last read

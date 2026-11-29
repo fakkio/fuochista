@@ -1,5 +1,5 @@
-import type { Cloud, StoveChanges, StoveReading, StoveState } from "../cloud/cloud.ts";
-import { RANGES, type DayGroup } from "../programs/validate.ts";
+import { inRange, type Cloud, type StoveChanges, type StoveRanges, type StoveReading, type StoveState, type ValueRange } from "../cloud/cloud.ts";
+import type { DayGroup } from "../programs/validate.ts";
 import type { Clock } from "./clock.ts";
 import { silentNotifier, type Notification, type Notifier } from "../notify/notifier.ts";
 import { occurrencesBetween, type StepOccurrence } from "./steps.ts";
@@ -34,6 +34,8 @@ export const STEP_GRACE_MS = 15 * MIN;
 export interface StoveView {
   id: string;
   name: string;
+  /** The values Fuochista lets Programs and commands set on this Stove: its declared ranges, corrected. */
+  ranges: StoveRanges;
   /** The last successful reading, kept while the cloud is unreachable. */
   reading: StoveReading | null;
   /** When `reading` was taken (epoch ms). */
@@ -53,12 +55,32 @@ export interface CommandView {
   issuedAt: number;
 }
 
-/** A command that would put a value out of Fuochista's ranges, or that names nothing to change. */
+/**
+ * Fuochista's corrections to the ranges a Stove's register map declares: the map says fan min 1,
+ * but 0 (fan off) is accepted by the cloud and the Stove, and wanted (docs/platform.md).
+ */
+const RANGE_OVERRIDES: { [K in keyof StoveRanges]?: Partial<ValueRange> } = { fan: { min: 0 } };
+
+/** A Stove's declared ranges with Fuochista's corrections applied. */
+function correctedRanges(declared: StoveRanges): StoveRanges {
+  const corrected = (key: keyof StoveRanges) => ({ ...declared[key], ...RANGE_OVERRIDES[key] });
+  return { power: corrected("power"), fan: corrected("fan"), waterSetpoint: corrected("waterSetpoint") };
+}
+
+/**
+ * Why an untrusted field and value don't fit the Stove's ranges, or null when they do.
+ * A field with no range (the Chrono's flag included, which only the core writes) is unknown.
+ */
+function rangeProblem(key: string, value: unknown, ranges: StoveRanges): string | null {
+  const range = Object.hasOwn(ranges, key) ? ranges[key as keyof StoveRanges] : undefined;
+  if (!range) return `unknown field ${key}`;
+  return inRange(value, range) ? null : `${key} must be an integer from ${range.min} to ${range.max}`;
+}
+
+/** A command that would put a value out of the Stove's ranges, or that names nothing to change. */
 export class InvalidCommandError extends Error {}
 
-const VALUE_RANGES = { power: RANGES.power, fan: RANGES.fan, waterSetpoint: RANGES.waterTemperature } as const;
-
-function validateChanges(changes: unknown): StoveChanges {
+function validateChanges(changes: unknown, ranges: StoveRanges): StoveChanges {
   if (typeof changes !== "object" || changes === null || Array.isArray(changes)) throw new InvalidCommandError("invalid command");
   const entries = Object.entries(changes);
   if (entries.length === 0) throw new InvalidCommandError("empty command");
@@ -67,11 +89,8 @@ function validateChanges(changes: unknown): StoveChanges {
       if (typeof value !== "boolean") throw new InvalidCommandError("on must be true or false");
       continue;
     }
-    const range = Object.hasOwn(VALUE_RANGES, key) ? VALUE_RANGES[key as keyof typeof VALUE_RANGES] : undefined;
-    if (!range) throw new InvalidCommandError(`unknown field ${key}`);
-    if (!Number.isInteger(value) || (value as number) < range.min || (value as number) > range.max) {
-      throw new InvalidCommandError(`${key} must be an integer from ${range.min} to ${range.max}`);
-    }
+    const problem = rangeProblem(key, value, ranges);
+    if (problem) throw new InvalidCommandError(problem);
   }
   return { ...(changes as StoveChanges) };
 }
@@ -531,13 +550,18 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
     run.timer = clock.setTimeout(() => void applyStep(slot, run), Math.min(STEP_RETRY_MS, run.deadline - now));
   }
 
-  function stepSkipped(slot: StoveSlot, occurrence: StepOccurrence) {
+  function stepSkipped(slot: StoveSlot, occurrence: StepOccurrence, why?: string) {
     notify({
       kind: "skipped_step",
       tag: `step:${slot.view.id}`,
       title: "Passo saltato",
-      body: `${slot.view.name}: il passo delle ${occurrence.time} non è stato applicato.`,
+      body: `${slot.view.name}: il passo delle ${occurrence.time} non è stato applicato${why ? `: ${why}` : ""}.`,
     });
+  }
+
+  /** Whether a Step sets a value its Stove doesn't accept (its ranges changed since the Program was saved). */
+  function outOfRange(slot: StoveSlot, occurrence: StepOccurrence) {
+    return Object.entries(occurrence.changes).some(([key, value]) => key !== "on" && rangeProblem(key, value, slot.view.ranges) !== null);
   }
 
   /** The Program a Stove follows now, or null when it has none or it is paused. */
@@ -570,6 +594,8 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
 
   /** Makes a Step that came due the one the Stove is to be put in, or skips it. */
   function takeStep(slot: StoveSlot, occurrence: StepOccurrence, now: number) {
+    // Retrying can't make it fit: given up at once, leaving any Step under way alone.
+    if (outOfRange(slot, occurrence)) return stepSkipped(slot, occurrence, "valori fuori dai limiti della stufa");
     const previous = slot.step;
     // A Stove still being switched off by a Step only gives way to an ignition: values alone would leave it on.
     if (previous && switchesOff(previous.occurrence) && occurrence.changes.on !== true) return stepSkipped(slot, occurrence);
@@ -597,7 +623,7 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
         if (slots.has(s.id)) continue;
         // The remembered switches come in with the slot, so no command is ever guarded without them.
         const { ignitionAt, shutdownAt } = memory.lastSwitches(s.id);
-        slots.set(s.id, { view: { id: s.id, name: s.name, reading: null, readAt: null, error: null, command: null }, timer: null, inFlight: null, alarmNotified: false, pendingCommand: null, step: null, lastIgnitionAt: ignitionAt, lastShutdownAt: shutdownAt, chronoSwitchOffSent: false, chronoNotified: false });
+        slots.set(s.id, { view: { id: s.id, name: s.name, ranges: correctedRanges(s.ranges), reading: null, readAt: null, error: null, command: null }, timer: null, inFlight: null, alarmNotified: false, pendingCommand: null, step: null, lastIgnitionAt: ignitionAt, lastShutdownAt: shutdownAt, chronoSwitchOffSent: false, chronoNotified: false });
       }
       await Promise.all([...slots.values()].map(read));
     } catch {
@@ -636,14 +662,14 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
     },
 
     /**
-     * Sends a manual command: checked against Fuochista's ranges, written only where it differs from the
+     * Sends a manual command: checked against the Stove's ranges, written only where it differs from the
      * last reading, then confirmed by a read (one retry; an ignition waits up to 5 minutes instead).
      * Resolves once the write was sent; the outcome shows up in the Stove's `command`.
      */
     async command(stoveId: string, changes: unknown): Promise<CommandView> {
-      const valid = validateChanges(changes);
       const slot = slots.get(stoveId);
       if (!slot) throw new UnknownStoveError(`unknown stove ${stoveId}`);
+      const valid = validateChanges(changes, slot.view.ranges);
       const cmd = begin(slot, valid);
       // The household took over: a Step being retried gives way until the next one. A "switch off" Step
       // doesn't, so the Stove is never left on; if its command was being confirmed, it checks again later.

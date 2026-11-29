@@ -1,4 +1,4 @@
-import { CloudError, CloudUnreachableError, stateFromCodes, type Cloud, type StoveChanges, type StoveInfo, type StoveReading } from "./cloud.ts";
+import { CloudError, CloudUnreachableError, stateFromCodes, type Cloud, type StoveChanges, type StoveInfo, type StoveRanges, type StoveReading } from "./cloud.ts";
 
 /** Klover Home brand settings, verified by the M0 spike (docs/platform.md). */
 const API_URL = "https://klover.agua-iot.com";
@@ -28,6 +28,9 @@ interface Register {
   formula: string;
   formula_inverse: string;
   mask: number;
+  /** The declared range of a SET register, in the values the household sees (before `formula_inverse`). */
+  set_min?: number;
+  set_max?: number;
   /** Named values, e.g. ON and OFF for `status_managed_get`. */
   enc_val?: { lang: string; description: string; value: number }[];
 }
@@ -226,11 +229,21 @@ export function createAguaClient(options: AguaClientOptions): Cloud {
     return { r, raw: code };
   }
 
+  /** The ranges the map declares for the setpoints Fuochista writes. */
+  function declaredRanges(regs: Map<string, Register>): StoveRanges {
+    const range = (key: string) => {
+      const r = regs.get(key);
+      if (r?.set_min === undefined || r.set_max === undefined) throw new CloudError(`register ${key} declares no range`);
+      return { min: r.set_min, max: r.set_max };
+    };
+    return { power: range(WRITE_REGISTERS.power), fan: range(WRITE_REGISTERS.fan), waterSetpoint: range(WRITE_REGISTERS.waterSetpoint) };
+  }
+
   return {
     async write(stoveId: string, changes: StoveChanges): Promise<void> {
       const d = await device(stoveId);
       const regs = await registers(d);
-      // One register per job, as py-agua-iot does and M0 verified; ranges are the core's job, not the map's set_min/set_max.
+      // One register per job, as py-agua-iot does and M0 verified; ranges are the core's job, not the client's.
       for (const [field, value] of Object.entries(changes) as [keyof StoveChanges, number | boolean][]) {
         if (value === undefined) continue;
         const { r, raw } = rawWrite(regs, field, value);
@@ -250,7 +263,8 @@ export function createAguaClient(options: AguaClientOptions): Cloud {
     },
 
     async listStoves(): Promise<StoveInfo[]> {
-      return [...(await loadDevices({ fresh: true })).values()].map((d) => ({ id: d.id_device, name: d.name }));
+      const found = [...(await loadDevices({ fresh: true })).values()];
+      return Promise.all(found.map(async (d) => ({ id: d.id_device, name: d.name, ranges: declaredRanges(await registers(d)) })));
     },
 
     async readStatus(stoveId: string): Promise<StoveReading> {

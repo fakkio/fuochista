@@ -37,9 +37,9 @@
         <button id="turn-off" type="button" class="secondary">Spegni</button>
       </div>
       <form id="values" class="values">
-        <label>Potenza <select name="power" data-min="1" data-max="5"></select></label>
-        <label>Ventola <select name="fan" data-min="0" data-max="6"></select></label>
-        <label>Temperatura acqua <select name="waterSetpoint" data-min="55" data-max="80" data-unit=" °C"></select></label>
+        <label>Potenza <select name="power"></select></label>
+        <label>Ventola <select name="fan"></select></label>
+        <label>Temperatura acqua <select name="waterSetpoint" data-unit=" °C"></select></label>
         <button type="submit">Invia</button>
       </form>
       <p class="meta" role="status" data-testid="command-status" data-status=""></p>
@@ -54,6 +54,7 @@
       <p class="meta" data-testid="active-program">Nessun programma attivo</p>
       <button id="pause" type="button" hidden>Metti in pausa</button>
       <ul id="program-list" class="programs"></ul>
+      <p class="error" role="alert" data-testid="activation-error" hidden></p>
       <button id="new-program" type="button">Nuovo programma</button>
       <form id="program-editor" aria-label="Programma" hidden>
         <label>Nome <input name="name" required></label>

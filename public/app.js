@@ -53,7 +53,7 @@ async function refresh() {
 
 refreshButton.addEventListener("click", refresh);
 
-// Manual controls. The selects only offer values inside Fuochista's ranges.
+// Manual controls. The selects only offer values inside the Stove's ranges, as the service reports them.
 const COMMAND_LABELS = {
   pending: "In attesa di conferma…",
   confirmed: "Confermato",
@@ -73,11 +73,15 @@ const selects = [...valuesForm.querySelectorAll("select")];
 const touched = new Set();
 let pollTimer = null;
 
-for (const select of selects) {
-  for (let v = Number(select.dataset.min); v <= Number(select.dataset.max); v++) {
-    select.append(new Option(`${v}${select.dataset.unit ?? ""}`, String(v)));
+for (const select of selects) select.addEventListener("change", () => touched.add(select.name));
+
+function fillSelects(ranges) {
+  for (const select of selects) {
+    const { min, max } = ranges[select.name];
+    const options = [];
+    for (let v = min; v <= max; v++) options.push(new Option(`${v}${select.dataset.unit ?? ""}`, String(v)));
+    select.replaceChildren(...options);
   }
-  select.addEventListener("change", () => touched.add(select.name));
 }
 
 function renderControls(stove) {
@@ -134,6 +138,7 @@ valuesForm.addEventListener("submit", (event) => {
 const stoves = await (await fetch("/api/stoves")).json();
 if (stoves.length > 0) {
   stoveId = stoves[0].id;
+  fillSelects(stoves[0].ranges);
   showStove(stoves[0]);
   refresh();
 } else {
