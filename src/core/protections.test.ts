@@ -201,6 +201,28 @@ describe("alarm", () => {
     await s.core.command("s1", { on: false });
     expect(s.cloud.writes("s1")).toEqual([{ on: false }]);
   });
+
+  it("doesn't retry a command once the confirming read finds the Stove in alarm", async () => {
+    const s = await setup();
+    await stoveIs(s, 4);
+    s.cloud.setIgnoreWrites(true);
+    await s.core.command("s1", { power: 2 });
+    s.cloud.setState("s1", { statusCode: 10, alarmCode: 4 });
+    await s.clock.advance(2 * MIN);
+    expect(s.cloud.writes("s1")).toEqual([{ power: 2 }]);
+    expect(s.core.stoves()[0].command?.status).toBe("failed");
+  });
+
+  it("still retries a shutdown the Stove in alarm ignored", async () => {
+    const s = await setup();
+    await stoveIs(s, 4);
+    await s.clock.advance(30 * MIN);
+    await stoveIs(s, 10, 4);
+    s.cloud.setIgnoreWrites(true);
+    await s.core.command("s1", { on: false });
+    await s.clock.advance(MIN);
+    expect(s.cloud.writes("s1")).toEqual([{ on: false }, { on: false }]);
+  });
 });
 
 describe("20 writes per hour", () => {

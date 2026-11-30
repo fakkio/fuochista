@@ -415,7 +415,7 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
 
   /** Sends a write; a failure isn't fatal, since the confirming read finds the values missing and retries. Over the cap it sends nothing. */
   async function send(slot: StoveSlot, changes: StoveChanges) {
-    if (writesLeft() <= 0) return capReached(); // only a confirmation retry gets here: guard() refused new commands
+    if (writesLeft() <= 0) return capReached(); // a safety net: guard() already refused commands and retries over the cap
     writeTimes.push(clock.now());
     if (changes.on === true) recordIgnition(slot, clock.now());
     if (changes.on === false) recordShutdown(slot, clock.now());
@@ -481,6 +481,13 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
     if (Object.keys(retryable).length > 0) {
       if (cmd.retried) return settle(slot, "failed");
       cmd.retried = true;
+      // The confirming read may have found the Stove in alarm: a retry obeys the protections like a new command.
+      try {
+        guard(slot, retryable);
+      } catch (err) {
+        if (err instanceof CommandRefusedError) return settle(slot, "failed");
+        throw err;
+      }
       await send(slot, retryable);
       return checkLater(slot, confirmDelayMs);
     }

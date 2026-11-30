@@ -10,7 +10,7 @@ export interface Config {
   cloud: { kind: "klover"; email: string; password: string } | { kind: "fake" };
   /** Web Push keys; null leaves notifications off. */
   vapid: VapidKeys | null;
-  /** How long after a command its confirming read happens; only the e2e run changes it. */
+  /** How long after a command its confirming read happens; only the e2e run on the fake cloud changes it. */
   confirmDelayMs: number;
   /** The gap between ignition and shutdown; shortened only on the fake cloud, never against a real Stove. */
   minOnOffGapMs: number;
@@ -50,7 +50,7 @@ export function loadConfig({ requireSecret = true, requireCloud = true } = {}): 
     secureCookies: process.env.SECURE_COOKIES !== "false",
     cloud: fake ? { kind: "fake" } : { kind: "klover", email, password },
     vapid: vapidPublic ? { publicKey: vapidPublic, privateKey: vapidPrivate, subject: vapidSubject } : null,
-    confirmDelayMs: process.env.CONFIRM_DELAY_MS ? Number(process.env.CONFIRM_DELAY_MS) : CONFIRM_DELAY_MS,
+    confirmDelayMs: fake && process.env.FAKE_CONFIRM_DELAY_MS ? Number(process.env.FAKE_CONFIRM_DELAY_MS) : CONFIRM_DELAY_MS,
     minOnOffGapMs: fake && process.env.FAKE_MIN_ON_OFF_GAP_MS ? Number(process.env.FAKE_MIN_ON_OFF_GAP_MS) : MIN_ON_OFF_GAP_MS,
   };
 }
