@@ -132,7 +132,24 @@ function checkStep(s: unknown, group: number, ranges: StoveRanges, problems: Pro
   }
 }
 
-/** Every ignition/shutdown pair closer than the minimum gap, on the weekly timeline that wraps from Sunday to Monday. */
+/** Where the clocks jump from 02:00 to 03:00 on the last Sunday of March (EU rule), in minutes since Monday 00:00. */
+const LOST_HOUR_START = WEEKDAYS.indexOf("sun") * MINUTES_PER_DAY + 2 * 60;
+const LOST_HOUR = 60;
+/** The week whose Sunday the clocks go forward is the shortest: every gap in it is at its shortest in real time. */
+const MINUTES_PER_SHORT_WEEK = MINUTES_PER_WEEK - LOST_HOUR;
+
+/**
+ * A wall-clock minute of the week, as real minutes since Monday 00:00 on the week the clocks go forward.
+ * A Step timed in the lost hour runs at the jump, as the Step runner does; later Sunday Steps run an hour sooner.
+ */
+function realMinute(wallMinute: number): number {
+  return wallMinute < LOST_HOUR_START ? wallMinute : Math.max(LOST_HOUR_START, wallMinute - LOST_HOUR);
+}
+
+/**
+ * Every ignition/shutdown pair closer than the minimum gap in real time, on the weekly timeline that wraps from Sunday
+ * to Monday. Gaps are measured on the week the clocks go forward, where none is longer than on any other week.
+ */
 function tooClose(dayGroups: DayGroup[]): Problem[] {
   const events: { at: At; minute: number; kind: "on" | "off" }[] = [];
   for (const group of dayGroups) {
@@ -151,9 +168,9 @@ function tooClose(dayGroups: DayGroup[]): Problem[] {
     for (let j = i + 1; j < events.length; j++) {
       const [a, b] = [events[i], events[j]];
       if (a.kind === b.kind) continue;
-      const gap = b.minute - a.minute;
+      const gap = realMinute(b.minute) - realMinute(a.minute);
       if (gap < MIN_ON_OFF_GAP_MINUTES) problems.push({ code: "too_close", first: a.at, second: b.at, minGap: MIN_ON_OFF_GAP_MINUTES });
-      else if (MINUTES_PER_WEEK - gap < MIN_ON_OFF_GAP_MINUTES) problems.push({ code: "too_close", first: b.at, second: a.at, minGap: MIN_ON_OFF_GAP_MINUTES });
+      else if (MINUTES_PER_SHORT_WEEK - gap < MIN_ON_OFF_GAP_MINUTES) problems.push({ code: "too_close", first: b.at, second: a.at, minGap: MIN_ON_OFF_GAP_MINUTES });
     }
   }
   return problems;

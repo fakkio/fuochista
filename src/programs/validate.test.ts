@@ -147,6 +147,39 @@ describe("Program validation", () => {
       ).toEqual([{ code: "too_close", first: { day: "sun", time: "23:55" }, second: { day: "mon", time: "00:20" }, minGap: 30 }]);
     });
 
+    describe("in real time on the Sunday the clocks go forward (02:00 → 03:00)", () => {
+      const pair = (days: string[], first: Record<string, unknown>, second: Record<string, unknown>) => tooClose([{ days, steps: [first, second] }]);
+
+      it("rejects a pair spanning the lost hour that is 20 real minutes apart", () => {
+        expect(pair(["sun"], { time: "01:50", on: true }, { time: "03:10", off: true })).toEqual([
+          { code: "too_close", first: { day: "sun", time: "01:50" }, second: { day: "sun", time: "03:10" }, minGap: 30 },
+        ]);
+      });
+
+      it("accepts a pair spanning the lost hour that is 30 real minutes apart", () => {
+        expect(pair(["sun"], { time: "01:50", on: true }, { time: "03:20", off: true })).toEqual([]);
+      });
+
+      it("counts a Step timed in the lost hour as running at 03:00", () => {
+        expect(pair(["sun"], { time: "01:40", on: true }, { time: "02:30", off: true })).toEqual([
+          { code: "too_close", first: { day: "sun", time: "01:40" }, second: { day: "sun", time: "02:30" }, minGap: 30 },
+        ]);
+      });
+
+      it("checks a shutdown followed by an ignition too", () => {
+        expect(pair(["sun"], { time: "01:45", off: true }, { time: "03:05", on: true })).toEqual([
+          { code: "too_close", first: { day: "sun", time: "01:45" }, second: { day: "sun", time: "03:05" }, minGap: 30 },
+        ]);
+      });
+
+      it("leaves the same pairs alone on every other weekday", () => {
+        const weekdays = ["mon", "tue", "wed", "thu", "fri", "sat"];
+        expect(pair(weekdays, { time: "01:50", on: true }, { time: "03:10", off: true })).toEqual([]);
+        expect(pair(weekdays, { time: "01:40", on: true }, { time: "02:30", off: true })).toEqual([]);
+        expect(pair(weekdays, { time: "01:45", off: true }, { time: "03:05", on: true })).toEqual([]);
+      });
+    });
+
     it("ignores Steps that neither switch on nor off", () => {
       expect(tooClose([{ days: ["mon"], steps: [{ time: "07:00", on: true }, { time: "07:05", power: 4 }] }])).toEqual([]);
     });

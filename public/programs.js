@@ -179,6 +179,17 @@ function readEditor() {
   };
 }
 
+/** Minutes on the clock from one weekly time to the next, wrapping from Sunday to Monday. */
+function clockGap(first, second) {
+  const weekdays = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+  const minuteOfWeek = ({ day, time }) => {
+    const [h, m] = time.split(":").map(Number);
+    return weekdays.indexOf(day) * 24 * 60 + h * 60 + m;
+  };
+  const week = 7 * 24 * 60;
+  return (minuteOfWeek(second) - minuteOfWeek(first) + week) % week;
+}
+
 function describe(problem) {
   const at = (a) => `${DAY_NAMES[a.day]} alle ${a.time}`;
   switch (problem.code) {
@@ -191,8 +202,13 @@ function describe(problem) {
     case "duplicate_time": return `Gruppo ${problem.group + 1}: due passi alle ${problem.time}.`;
     case "out_of_range":
       return `Gruppo ${problem.group + 1}, ore ${problem.time}: ${FIELD_NAMES[problem.field]} va da ${problem.min} a ${problem.max}.`;
-    case "too_close":
-      return `Accensione e spegnimento devono distare almeno ${problem.minGap} minuti: ${at(problem.first)} e ${at(problem.second)}.`;
+    case "too_close": {
+      const message = `Accensione e spegnimento devono distare almeno ${problem.minGap} minuti: ${at(problem.first)} e ${at(problem.second)}`;
+      // Far enough apart on the clock: only the lost hour of the March clock change brings them closer.
+      return clockGap(problem.first, problem.second) >= problem.minGap
+        ? `${message}, ma l'ultima domenica di marzo, quando alle 2 le lancette passano alle 3, tra i due passano meno di ${problem.minGap} minuti.`
+        : `${message}.`;
+    }
     default: return "Programma non valido.";
   }
 }
