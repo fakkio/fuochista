@@ -1,0 +1,61 @@
+:root {
+  color-scheme: light dark;
+  --accent: #c2410c;
+  font-family: system-ui, sans-serif;
+}
+
+body { margin: 0; padding: 1rem; }
+
+.bar { display: flex; align-items: center; gap: 1rem; }
+.bar h1 { flex: 1; margin: 0; font-size: 1.25rem; }
+
+.card { max-width: 28rem; margin: 2rem auto; }
+
+form { display: grid; gap: 1rem; }
+label { display: grid; gap: 0.25rem; }
+input { font: inherit; padding: 0.6rem; }
+
+button {
+  font: inherit;
+  padding: 0.6rem 1rem;
+  border: 0;
+  border-radius: 0.4rem;
+  background: var(--accent);
+  color: white;
+}
+
+.error { color: #dc2626; margin: 0; }
+.warning { color: #b45309; margin: 0.5rem 0; }
+
+.state { font-size: 1.5rem; font-weight: 600; margin: 0.5rem 0; }
+.state[data-state="on"], .state[data-state="starting"] { color: var(--accent); }
+.state[data-state="alarm"] { color: #dc2626; }
+
+.readings { display: grid; grid-template-columns: 1fr auto; gap: 0.4rem 1rem; margin: 1rem 0; }
+.readings dt { opacity: 0.75; }
+.readings dd { margin: 0; font-weight: 600; text-align: right; }
+
+.meta { font-size: 0.875rem; opacity: 0.75; }
+button:disabled { opacity: 0.6; }
+[hidden] { display: none !important; }
+
+section + section { margin-top: 2.5rem; }
+button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+select { font: inherit; padding: 0.6rem; }
+
+.programs { list-style: none; padding: 0; display: grid; gap: 0.5rem; }
+.programs li { display: flex; align-items: center; gap: 0.5rem; }
+.programs li span { flex: 1; }
+.programs li[aria-current="true"] span { font-weight: 600; color: var(--accent); }
+
+fieldset { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 0.4rem; display: grid; gap: 0.75rem; }
+.days { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.days label { display: flex; align-items: center; gap: 0.25rem; }
+.step { display: grid; grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr)); gap: 0.5rem; align-items: end; }
+.step input { width: 100%; box-sizing: border-box; }
+.actions { display: flex; gap: 0.5rem; }
+.values { grid-template-columns: repeat(3, 1fr); align-items: end; margin-top: 1rem; }
+.values button { grid-column: 1 / -1; }
+.values select { width: 100%; }
+[data-testid="command-status"][data-status="confirmed"] { color: #16a34a; opacity: 1; }
+[data-testid="command-status"][data-status="failed"] { color: #dc2626; opacity: 1; }

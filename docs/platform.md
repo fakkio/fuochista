@@ -62,7 +62,7 @@ There is no air temperature register (the library returns `None`). Nothing in th
 | `vent_front_set` 0 → 1 (through the library) | Accepted, the fan started. |
 | `vent_front_set` 1 → 0 (direct write, bypassing the library's min = 1) | **Accepted by the cloud and the stove**: the fan stopped. |
 
-The declared `set_min`/`set_max` are not enforced by the cloud, at least for the fan. Our client must keep its own ranges, and enforce them deliberately (0 allowed for the fan).
+The declared `set_min`/`set_max` are not enforced by the cloud, at least for the fan. Fuochista enforces each Stove's ranges itself: those its register map declares for `power_set`, `vent_front_set` and `temp_water_set`, corrected by Fuochista's own overrides (fan min 0 instead of the declared 1) (#11).
 
 ## Implications for M1
 
