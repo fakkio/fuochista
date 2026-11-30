@@ -26,6 +26,16 @@ async function setup() {
   return { app, cloud, clock, cookie };
 }
 
+type App = Awaited<ReturnType<typeof setup>>["app"];
+
+/** Asks for a fresh reading of a Stove; `body` carries `{ force: true }` for the "refresh" button. */
+const refresh = (app: App, cookie: string, stoveId: string, body?: unknown) =>
+  app.request(`/api/stoves/${stoveId}/refresh`, {
+    method: "POST",
+    headers: { cookie, "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
 describe("stoves API", () => {
   it("lists the Stoves with their last status", async () => {
     const { app, cookie } = await setup();
@@ -54,17 +64,44 @@ describe("stoves API", () => {
     const { app, cloud, clock, cookie } = await setup();
     await clock.advance(60_000);
     cloud.setState("s1", { statusCode: 4, power: 5 });
-    const res = await app.request("/api/stoves/s1/refresh", { method: "POST", headers: { cookie } });
+    const res = await refresh(app, cookie, "s1");
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ state: "on", power: 5, readAt: "2026-11-27T08:01:00.000Z" });
     expect(cloud.reads("s1")).toBe(2);
+  });
+
+  it("reuses a fresh reading when the app opens again", async () => {
+    const { app, cloud, clock, cookie } = await setup();
+    await clock.advance(60_000);
+    await refresh(app, cookie, "s1"); // the app opens
+    await clock.advance(5_000);
+    cloud.setState("s1", { power: 5 });
+    expect(await (await refresh(app, cookie, "s1")).json()).toMatchObject({ power: 3, readAt: "2026-11-27T08:01:00.000Z" });
+    expect(cloud.reads("s1")).toBe(2); // start-up, then the first opening
+  });
+
+  it("reads the Stove on a forced refresh, however fresh the last reading", async () => {
+    const { app, cloud, clock, cookie } = await setup();
+    await clock.advance(60_000);
+    await refresh(app, cookie, "s1"); // the app opens
+    await clock.advance(5_000);
+    cloud.setState("s1", { power: 5 });
+    const res = await refresh(app, cookie, "s1", { force: true }); // "refresh" tapped
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ power: 5, readAt: "2026-11-27T08:01:05.000Z" });
+    expect(cloud.reads("s1")).toBe(3); // start-up, the opening, the tap
+  });
+
+  it("answers 404 for a forced refresh of an unknown Stove", async () => {
+    const { app, cookie } = await setup();
+    expect((await refresh(app, cookie, "nope", { force: true })).status).toBe(404);
   });
 
   it("shows when the Stove's Chrono is on", async () => {
     const { app, cloud, clock, cookie } = await setup();
     await clock.advance(60_000);
     cloud.setState("s1", { chronoEnabled: true });
-    const res = await app.request("/api/stoves/s1/refresh", { method: "POST", headers: { cookie } });
+    const res = await refresh(app, cookie, "s1");
     expect(await res.json()).toMatchObject({ chronoEnabled: true });
   });
 
@@ -76,11 +113,11 @@ describe("stoves API", () => {
 
   it("answers 404 for an unknown Stove and 401 without a session", async () => {
     const { app, cookie } = await setup();
-    expect((await app.request("/api/stoves/nope/refresh", { method: "POST", headers: { cookie } })).status).toBe(404);
+    expect((await refresh(app, cookie, "nope")).status).toBe(404);
     expect((await app.request("/api/stoves")).status).toBe(401);
   });
 
-  const post = (app: Awaited<ReturnType<typeof setup>>["app"], cookie: string, body: unknown) =>
+  const post = (app: App, cookie: string, body: unknown) =>
     app.request("/api/stoves/s1/command", {
       method: "POST",
       headers: { cookie, "content-type": "application/json" },

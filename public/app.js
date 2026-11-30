@@ -40,18 +40,23 @@ function render(stove) {
   field("chrono").hidden = stove.chronoEnabled !== true;
 }
 
-async function refresh() {
+// Opening the app reuses a reading younger than 30 s; tapping "refresh" always reads the Stove.
+async function refresh({ force = false } = {}) {
   if (!stoveId) return;
   refreshButton.disabled = true;
   try {
-    const res = await fetch(`/api/stoves/${encodeURIComponent(stoveId)}/refresh`, { method: "POST" });
+    const res = await fetch(`/api/stoves/${encodeURIComponent(stoveId)}/refresh`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ force }),
+    });
     if (res.ok) showStove(await res.json());
   } finally {
     refreshButton.disabled = false;
   }
 }
 
-refreshButton.addEventListener("click", refresh);
+refreshButton.addEventListener("click", () => refresh({ force: true }));
 
 // Manual controls. The selects only offer values inside the Stove's ranges, as the service reports them.
 const COMMAND_LABELS = {

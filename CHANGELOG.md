@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Status screen: tapping "refresh" always reads the Stove, even right after opening the app or after a command's confirming read; opening the app still reuses a reading younger than 30 s (#14).
 - Program editor: the 30-minute gap between ignition and shutdown is measured in real time on the Sunday the clocks go forward, so a pair like 01:50 and 03:10 (20 real minutes apart that day) is rejected, with a message explaining why (#13).
 
 ## [0.2.0] - 2026-11-30

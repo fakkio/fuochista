@@ -135,9 +135,12 @@ export function createApp({ db, sessionSecret, secureCookies = true, publicDir =
   if (core) {
     app.get("/api/stoves", (c) => c.json(core.stoves().map(stoveJson)));
 
+    // `{ "force": true }` reads the Stove even when the last reading is fresh ("refresh" tapped); without it
+    // (the app opening), a reading younger than 30 s is reused.
     app.post("/api/stoves/:id/refresh", async (c) => {
+      const { force } = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
       try {
-        return c.json(stoveJson(await core.refresh(c.req.param("id"))));
+        return c.json(stoveJson(await core.refresh(c.req.param("id"), { force: force === true })));
       } catch (err) {
         if (err instanceof UnknownStoveError) return c.json({ error: "unknown stove" }, 404);
         throw err;
@@ -222,19 +225,28 @@ export function createApp({ db, sessionSecret, secureCookies = true, publicDir =
   }
 
   if (fakeCloud) {
-    // Never mounted against the real cloud: lets e2e tests make the fake Stove ignore commands, switch its Chrono, or reset it.
+    // Never mounted against the real cloud: lets e2e tests make the fake Stove ignore commands, switch its Chrono,
+    // warm its water, or reset it.
     app.put("/api/dev/fake-cloud", async (c) => {
-      const { ignoreWrites = false, reset = false, chronoEnabled } = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
-      if (typeof ignoreWrites !== "boolean" || typeof reset !== "boolean" || (chronoEnabled !== undefined && typeof chronoEnabled !== "boolean")) {
+      const { ignoreWrites = false, reset = false, chronoEnabled, waterTemperature } = ((await c.req.json().catch(() => null)) ?? {}) as Record<
+        string,
+        unknown
+      >;
+      if (
+        typeof ignoreWrites !== "boolean" ||
+        typeof reset !== "boolean" ||
+        (chronoEnabled !== undefined && typeof chronoEnabled !== "boolean") ||
+        (waterTemperature !== undefined && typeof waterTemperature !== "number")
+      ) {
         return c.json({ error: "invalid settings" }, 400);
       }
       fakeCloud.setIgnoreWrites(ignoreWrites);
-      if (reset || chronoEnabled !== undefined) {
-        for (const s of await fakeCloud.listStoves()) {
-          if (reset) fakeCloud.reset(s.id);
-          if (chronoEnabled !== undefined) fakeCloud.setState(s.id, { chronoEnabled });
-          await core?.refresh(s.id, { force: true });
-        }
+      for (const s of await fakeCloud.listStoves()) {
+        if (reset) fakeCloud.reset(s.id);
+        if (chronoEnabled !== undefined) fakeCloud.setState(s.id, { chronoEnabled });
+        if (reset || chronoEnabled !== undefined) await core?.refresh(s.id, { force: true });
+        // The water warming up is the Stove changing on its own: the service only sees it at its next read.
+        if (waterTemperature !== undefined) fakeCloud.setState(s.id, { waterTemperature });
       }
       return c.body(null, 204);
     });
