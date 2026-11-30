@@ -23,8 +23,8 @@ Before the first `1.0.0`, the project is under initial development (semver §4):
 
 Always these three steps, in this order, before merging anywhere:
 
-1. Bump the version in the project's manifest, regenerating any lock file with the package manager rather than by hand. Commit with the branch kind's marker and label: `🔖: release v<version>` or `🚑️: hotfix v<version>`. (The stack isn't chosen yet: once it is, name the manifest and the commands here.)
-2. Update the project's dependencies; the build and the tests must pass afterwards.
+1. Bump the version in the project's manifest, regenerating any lock file with the package manager rather than by hand. Commit with the branch kind's marker and label: `🔖: release v<version>` or `🚑️: hotfix v<version>`. The manifest is `package.json`: run `npm version <version> --no-git-tag-version`, which also updates `package-lock.json`.
+2. Update the project's dependencies (`npm update`, committed as `⬆️: update dependencies`); `npm test` (typecheck, unit and e2e) must pass afterwards.
 3. Promote `CHANGELOG.md`'s `[Unreleased]` section to this version (see `docs/agents/changelog.md`): its entries are already there from each merge into `develop`/`main`, so this step renames the section rather than drafting it.
 
 ## Merge and tag
