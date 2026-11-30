@@ -1,6 +1,6 @@
 {
   "name": "fuochista",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Unofficial controller for a Micronova Agua IOT pellet stove",
   "directories": {
     "doc": "docs"

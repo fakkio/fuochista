@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-30
+
 ### Added
 
 - Fuochista service with an installable PWA: household members created from the command line log in and stay logged in; Docker and Dokku deploy (#3).
@@ -32,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - M0 feasibility spike on the Micronova cloud: read-only and controlled-write scripts, findings in `docs/platform.md` (#1).
 
-[Unreleased]: https://github.com/fakkio/fuochista/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/fakkio/fuochista/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/fakkio/fuochista/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/fakkio/fuochista/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/fakkio/fuochista/releases/tag/v0.1.0
