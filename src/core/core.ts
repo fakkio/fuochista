@@ -64,7 +64,7 @@ const RANGE_OVERRIDES: { [K in keyof StoveRanges]?: Partial<ValueRange> } = { fa
 /** A Stove's declared ranges with Fuochista's corrections applied. */
 function correctedRanges(declared: StoveRanges): StoveRanges {
   const corrected = (key: keyof StoveRanges) => ({ ...declared[key], ...RANGE_OVERRIDES[key] });
-  return { power: corrected("power"), fan: corrected("fan"), waterSetpoint: corrected("waterSetpoint") };
+  return { power: corrected("power"), fan: corrected("fan"), waterTemperature: corrected("waterTemperature") };
 }
 
 /**

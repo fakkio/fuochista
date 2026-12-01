@@ -22,8 +22,8 @@
       <dl class="readings">
         <dt>Potenza</dt><dd data-testid="power">–</dd>
         <dt>Ventola</dt><dd data-testid="fan">–</dd>
-        <dt>Temperatura acqua impostata</dt><dd data-testid="water-setpoint">–</dd>
-        <dt>Temperatura acqua attuale</dt><dd data-testid="water-temperature">–</dd>
+        <dt>Temperatura acqua impostata</dt><dd data-testid="water-temperature">–</dd>
+        <dt>Temperatura acqua attuale</dt><dd data-testid="measured-water-temperature">–</dd>
       </dl>
       <p class="meta">Letto alle <span data-testid="read-at">–</span></p>
       <p class="error" role="alert" data-testid="error" hidden></p>
@@ -39,7 +39,7 @@
       <form id="values" class="values">
         <label>Potenza <select name="power"></select></label>
         <label>Ventola <select name="fan"></select></label>
-        <label>Temperatura acqua <select name="waterSetpoint" data-unit=" °C"></select></label>
+        <label>Temperatura acqua <select name="waterTemperature" data-unit=" °C"></select></label>
         <button type="submit">Invia</button>
       </form>
       <p class="meta" role="status" data-testid="command-status" data-status=""></p>

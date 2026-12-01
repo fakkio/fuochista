@@ -15,7 +15,7 @@ export const inRange = (value: unknown, { min, max }: ValueRange): value is numb
 export interface StoveRanges {
   power: ValueRange;
   fan: ValueRange;
-  waterSetpoint: ValueRange;
+  waterTemperature: ValueRange;
 }
 
 export interface StoveInfo {
@@ -33,8 +33,10 @@ export interface StoveReading {
   alarmCode: number;
   power: number;
   fan: number;
-  waterSetpoint: number;
+  /** The Water temperature the Stove is set to hold (`temp_water_set`). */
   waterTemperature: number;
+  /** The temperature the water actually is now (`temp_water_get`). */
+  measuredWaterTemperature: number;
   /** Whether the Stove's built-in Chrono is switched on (`chrono_general_enable_set`). */
   chronoEnabled: boolean;
 }
@@ -44,7 +46,7 @@ export interface StoveChanges {
   on?: boolean;
   power?: number;
   fan?: number;
-  waterSetpoint?: number;
+  waterTemperature?: number;
   /** Switches the Stove's Chrono on or off. Only the core writes it, never a manual command or a Step. */
   chronoEnabled?: boolean;
 }

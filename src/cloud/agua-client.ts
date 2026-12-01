@@ -9,7 +9,7 @@ const JOB_MAX_POLLS = 10;
 /** Refresh the token this long before it expires. */
 const TOKEN_MARGIN_S = 60;
 /** The register each writable field lands on; `on` goes through the ON/OFF values of `status_managed_get`. */
-const WRITE_REGISTERS = { power: "power_set", fan: "vent_front_set", waterSetpoint: "temp_water_set", chronoEnabled: "chrono_general_enable_set" } as const;
+const WRITE_REGISTERS = { power: "power_set", fan: "vent_front_set", waterTemperature: "temp_water_set", chronoEnabled: "chrono_general_enable_set" } as const;
 const ON_OFF_REGISTER = "status_managed_get";
 
 export interface AguaClientOptions {
@@ -236,7 +236,7 @@ export function createAguaClient(options: AguaClientOptions): Cloud {
       if (r?.set_min === undefined || r.set_max === undefined) throw new CloudError(`register ${key} declares no range`);
       return { min: r.set_min, max: r.set_max };
     };
-    return { power: range(WRITE_REGISTERS.power), fan: range(WRITE_REGISTERS.fan), waterSetpoint: range(WRITE_REGISTERS.waterSetpoint) };
+    return { power: range(WRITE_REGISTERS.power), fan: range(WRITE_REGISTERS.fan), waterTemperature: range(WRITE_REGISTERS.waterTemperature) };
   }
 
   return {
@@ -294,8 +294,8 @@ export function createAguaClient(options: AguaClientOptions): Cloud {
         alarmCode,
         power: value("power_set"),
         fan: value("vent_front_set"),
-        waterSetpoint: value("temp_water_set"),
-        waterTemperature: value("temp_water_get"),
+        waterTemperature: value("temp_water_set"),
+        measuredWaterTemperature: value("temp_water_get"),
         chronoEnabled: value("chrono_general_enable_set") !== 0,
       };
     },

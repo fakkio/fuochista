@@ -31,8 +31,8 @@ function render(stove) {
   field("state").dataset.state = stove.state ?? "";
   field("power").textContent = show(stove.power);
   field("fan").textContent = show(stove.fan);
-  field("water-setpoint").textContent = show(stove.waterSetpoint, " °C");
   field("water-temperature").textContent = show(stove.waterTemperature, " °C");
+  field("measured-water-temperature").textContent = show(stove.measuredWaterTemperature, " °C");
   field("read-at").textContent = stove.readAt ? new Date(stove.readAt).toLocaleTimeString("it-IT") : "–";
   const error = field("error");
   error.hidden = !stove.error;

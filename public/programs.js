@@ -3,11 +3,11 @@ const DAYS = [
   ["mon", "Lun"], ["tue", "Mar"], ["wed", "Mer"], ["thu", "Gio"], ["fri", "Ven"], ["sat", "Sab"], ["sun", "Dom"],
 ];
 const DAY_NAMES = { mon: "lunedì", tue: "martedì", wed: "mercoledì", thu: "giovedì", fri: "venerdì", sat: "sabato", sun: "domenica" };
-// Each Step field with its label and the key of the Stove range that bounds it.
+// Each Step field with its label; the Stove range of the same name bounds it.
 const FIELDS = [
-  ["power", "Potenza", "power"],
-  ["fan", "Ventola", "fan"],
-  ["waterTemperature", "Temperatura acqua", "waterSetpoint"],
+  ["power", "Potenza"],
+  ["fan", "Ventola"],
+  ["waterTemperature", "Temperatura acqua"],
 ];
 const FIELD_NAMES = { power: "la potenza", fan: "la ventola", waterTemperature: "la temperatura dell'acqua" };
 
@@ -97,8 +97,8 @@ function stepRow(step, index) {
     el("option", { value: "set", textContent: "Solo valori" }),
   );
   select.value = action;
-  const values = FIELDS.map(([name, label, rangeKey]) => {
-    const { min, max } = ranges[rangeKey];
+  const values = FIELDS.map(([name, label]) => {
+    const { min, max } = ranges[name];
     return el("label", {}, label, el("input", { name, type: "number", min, max, step: 1, value: step[name] ?? "" }));
   });
   const syncValues = () => values.forEach((v) => (v.hidden = select.value === "off"));

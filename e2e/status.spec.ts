@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { logIn } from "./user.ts";
 
-async function fakeCloud(page: Page, settings: { waterTemperature?: number; reset?: boolean }) {
+async function fakeCloud(page: Page, settings: { measuredWaterTemperature?: number; reset?: boolean }) {
   const res = await page.request.put("/api/dev/fake-cloud", { data: settings });
   expect(res.status()).toBe(204);
 }
@@ -21,12 +21,12 @@ test("shows the Stove status read from the fake cloud, and refreshes it on deman
   await expect(status.getByTestId("state")).toHaveText("Spenta");
   await expect(status.getByTestId("power")).toHaveText("3");
   await expect(status.getByTestId("fan")).toHaveText("3");
-  await expect(status.getByTestId("water-setpoint")).toHaveText("70 °C");
-  await expect(status.getByTestId("water-temperature")).toHaveText("40 °C");
+  await expect(status.getByTestId("water-temperature")).toHaveText("70 °C");
+  await expect(status.getByTestId("measured-water-temperature")).toHaveText("40 °C");
   await expect(status.getByTestId("read-at")).toHaveText(/\d{2}:\d{2}:\d{2}/);
 
   // Seconds after the read on opening, "refresh" still reads the Stove.
-  await fakeCloud(page, { waterTemperature: 55 });
+  await fakeCloud(page, { measuredWaterTemperature: 55 });
   await page.getByRole("button", { name: "Aggiorna" }).click();
-  await expect(status.getByTestId("water-temperature")).toHaveText("55 °C");
+  await expect(status.getByTestId("measured-water-temperature")).toHaveText("55 °C");
 });

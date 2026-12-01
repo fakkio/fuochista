@@ -46,12 +46,12 @@ describe("stoves API", () => {
         id: "s1",
         name: "Basement",
         // What the PWA offers: the Stove's declared ranges, fan 0 allowed by Fuochista.
-        ranges: { power: { min: 1, max: 5 }, fan: { min: 0, max: 6 }, waterSetpoint: { min: 55, max: 80 } },
+        ranges: { power: { min: 1, max: 5 }, fan: { min: 0, max: 6 }, waterTemperature: { min: 55, max: 80 } },
         state: "off",
         power: 3,
         fan: 3,
-        waterSetpoint: 70,
-        waterTemperature: 40,
+        waterTemperature: 70,
+        measuredWaterTemperature: 40,
         chronoEnabled: false,
         readAt: "2026-11-27T08:00:00.000Z",
         error: null,
@@ -137,7 +137,7 @@ describe("stoves API", () => {
 
   it("refuses an out-of-range command with 400, writing nothing", async () => {
     const { app, cloud, cookie } = await setup();
-    const res = await post(app, cookie, { waterSetpoint: 90 });
+    const res = await post(app, cookie, { waterTemperature: 90 });
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ error: "invalid command" });
     expect((await post(app, cookie, "nope")).status).toBe(400);

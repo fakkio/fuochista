@@ -14,7 +14,7 @@ const WINTER = {
 };
 
 /** A Stove that accepts water temperatures only up to 70 °C. */
-const COOLER = { power: { min: 1, max: 5 }, fan: { min: 1, max: 6 }, waterSetpoint: { min: 55, max: 70 } };
+const COOLER = { power: { min: 1, max: 5 }, fan: { min: 1, max: 6 }, waterTemperature: { min: 55, max: 70 } };
 
 /** Starts the service on `db`; a database passed in stands for the same house after a restart. */
 async function setup({ db = undefined as ReturnType<typeof openDatabase> | undefined, stoves = [{ id: "s1", name: "Basement" }, { id: "s2", name: "Garage" }] as FakeStove[] } = {}) {

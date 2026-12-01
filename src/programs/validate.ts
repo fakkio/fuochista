@@ -4,9 +4,9 @@ import { inRange, type StoveRanges } from "../cloud/cloud.ts";
 export const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 export type Weekday = (typeof WEEKDAYS)[number];
 
-/** The Step fields that carry a value, each with the Stove range that bounds it. */
-const FIELD_RANGE = { power: "power", fan: "fan", waterTemperature: "waterSetpoint" } as const satisfies Record<string, keyof StoveRanges>;
-export type StepField = keyof typeof FIELD_RANGE;
+/** The Step fields that carry a value, each bounded by the Stove range of the same name. */
+export const STEP_FIELDS = ["power", "fan", "waterTemperature"] as const satisfies readonly (keyof StoveRanges)[];
+export type StepField = (typeof STEP_FIELDS)[number];
 
 /** Minimum gap between an ignition and a shutdown, in either order: the one source for Program validation and the core's protection. */
 export const MIN_ON_OFF_GAP_MINUTES = 30;
@@ -46,7 +46,6 @@ export type ValidationResult = { ok: true; program: ProgramInput } | { ok: false
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const MINUTES_PER_DAY = 24 * 60;
 const MINUTES_PER_WEEK = 7 * MINUTES_PER_DAY;
-const FIELDS = Object.keys(FIELD_RANGE) as StepField[];
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
@@ -99,7 +98,7 @@ function checkStep(s: unknown, group: number, ranges: StoveRanges, problems: Pro
     return null;
   }
   const time = s.time;
-  const present = FIELDS.filter((f) => s[f] !== undefined);
+  const present = STEP_FIELDS.filter((f) => s[f] !== undefined);
   if (s.off !== undefined) {
     if (s.off !== true) return invalid("off");
     if (s.on !== undefined || present.length > 0) {
@@ -118,7 +117,7 @@ function checkStep(s: unknown, group: number, ranges: StoveRanges, problems: Pro
   let ok = true;
   for (const field of present) {
     const value = s[field];
-    const range = ranges[FIELD_RANGE[field]];
+    const range = ranges[field];
     if (!inRange(value, range)) {
       problems.push({ code: "out_of_range", group, time, field, min: range.min, max: range.max });
       ok = false;

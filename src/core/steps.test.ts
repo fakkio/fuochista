@@ -61,8 +61,8 @@ describe("Steps at their time", () => {
     s.cloud.setState("s1", { power: 2, fan: 0 }); // set at the panel
     follow(s, [{ time: "08:00", on: true, waterTemperature: 75 }]);
     await until(s, "08:05");
-    expect(s.cloud.writes("s1")).toEqual([{ on: true, waterSetpoint: 75 }]);
-    expect(s.core.stoves()[0].reading).toMatchObject({ state: "starting", power: 2, fan: 0, waterSetpoint: 75 });
+    expect(s.cloud.writes("s1")).toEqual([{ on: true, waterTemperature: 75 }]);
+    expect(s.core.stoves()[0].reading).toMatchObject({ state: "starting", power: 2, fan: 0, waterTemperature: 75 });
   });
 
   it("switches the Stove off at a \"switch off\" Step", async () => {
@@ -106,7 +106,7 @@ describe("Steps that can't be applied", () => {
   });
 
   it("skips at once, writing nothing, a Step with a value outside the Stove's ranges", async () => {
-    const ranges = { power: { min: 1, max: 5 }, fan: { min: 1, max: 6 }, waterSetpoint: { min: 55, max: 70 } };
+    const ranges = { power: { min: 1, max: 5 }, fan: { min: 1, max: 6 }, waterTemperature: { min: 55, max: 70 } };
     const s = await setup({ stoves: [{ id: "s1", name: "Basement", ranges }] });
     follow(s, [{ time: "08:00", power: 4, waterTemperature: 75 }]);
     await until(s, "08:00");

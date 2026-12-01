@@ -97,7 +97,7 @@ describe("Agua IOT cloud client", () => {
   it("lists the account's Stoves with the ranges their register map declares", async () => {
     const fake = fakeAgua({ devices: ["dev-a", "dev-b"] });
     // As M0 found them: the map's fan min 1 is wrong (0 works), but correcting it is the core's job.
-    const ranges = { power: { min: 1, max: 5 }, fan: { min: 1, max: 6 }, waterSetpoint: { min: 55, max: 80 } };
+    const ranges = { power: { min: 1, max: 5 }, fan: { min: 1, max: 6 }, waterTemperature: { min: 55, max: 80 } };
     expect(await client(fake).listStoves()).toEqual([
       { id: "dev-a", name: "Stove dev-a", ranges },
       { id: "dev-b", name: "Stove dev-b", ranges },
@@ -122,8 +122,8 @@ describe("Agua IOT cloud client", () => {
       alarmCode: 0,
       power: 5,
       fan: 0,
-      waterSetpoint: 70,
-      waterTemperature: 69,
+      waterTemperature: 70,
+      measuredWaterTemperature: 69,
       chronoEnabled: true, // the household's Chrono was on, as M0 found it
     });
     expect(fake.calls.filter((c) => c.path === "/deviceJobStatus/job-1")).toHaveLength(4);
@@ -226,7 +226,7 @@ describe("Agua IOT cloud client writes", () => {
 
   it("writes each value as one RWMSmaster job on the register's offset and mask (M0's format)", async () => {
     const fake = fakeAgua();
-    await client(fake).write("dev-a", { power: 4, fan: 0, waterSetpoint: 71 });
+    await client(fake).write("dev-a", { power: 4, fan: 0, waterTemperature: 71 });
     const job = (offset: number, value: number) => ({
       id_device: "dev-a",
       id_product: "prod-dev-a",

@@ -52,8 +52,8 @@ function stoveJson(v: StoveView) {
     state: r?.state ?? null,
     power: r?.power ?? null,
     fan: r?.fan ?? null,
-    waterSetpoint: r?.waterSetpoint ?? null,
     waterTemperature: r?.waterTemperature ?? null,
+    measuredWaterTemperature: r?.measuredWaterTemperature ?? null,
     chronoEnabled: r?.chronoEnabled ?? null,
     readAt: v.readAt === null ? null : new Date(v.readAt).toISOString(),
     error: v.error,
@@ -228,7 +228,7 @@ export function createApp({ db, sessionSecret, secureCookies = true, publicDir =
     // Never mounted against the real cloud: lets e2e tests make the fake Stove ignore commands, switch its Chrono,
     // warm its water, or reset it.
     app.put("/api/dev/fake-cloud", async (c) => {
-      const { ignoreWrites = false, reset = false, chronoEnabled, waterTemperature } = ((await c.req.json().catch(() => null)) ?? {}) as Record<
+      const { ignoreWrites = false, reset = false, chronoEnabled, measuredWaterTemperature } = ((await c.req.json().catch(() => null)) ?? {}) as Record<
         string,
         unknown
       >;
@@ -236,7 +236,7 @@ export function createApp({ db, sessionSecret, secureCookies = true, publicDir =
         typeof ignoreWrites !== "boolean" ||
         typeof reset !== "boolean" ||
         (chronoEnabled !== undefined && typeof chronoEnabled !== "boolean") ||
-        (waterTemperature !== undefined && typeof waterTemperature !== "number")
+        (measuredWaterTemperature !== undefined && typeof measuredWaterTemperature !== "number")
       ) {
         return c.json({ error: "invalid settings" }, 400);
       }
@@ -246,7 +246,7 @@ export function createApp({ db, sessionSecret, secureCookies = true, publicDir =
         if (chronoEnabled !== undefined) fakeCloud.setState(s.id, { chronoEnabled });
         if (reset || chronoEnabled !== undefined) await core?.refresh(s.id, { force: true });
         // The water warming up is the Stove changing on its own: the service only sees it at its next read.
-        if (waterTemperature !== undefined) fakeCloud.setState(s.id, { waterTemperature });
+        if (measuredWaterTemperature !== undefined) fakeCloud.setState(s.id, { measuredWaterTemperature });
       }
       return c.body(null, 204);
     });

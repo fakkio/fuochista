@@ -29,7 +29,7 @@ test("sets power, fan (0 included) and water temperature, pending until confirme
   await expect(controls.getByTestId("command-status")).toHaveText("Confermato");
   await expect(status.getByTestId("power")).toHaveText("5");
   await expect(status.getByTestId("fan")).toHaveText("0");
-  await expect(status.getByTestId("water-setpoint")).toHaveText("75 °C");
+  await expect(status.getByTestId("water-temperature")).toHaveText("75 °C");
 });
 
 test("offers only values inside the Stove's ranges", async ({ page }) => {

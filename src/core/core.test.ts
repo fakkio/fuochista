@@ -22,11 +22,11 @@ describe("Stove status", () => {
         id: "s1",
         name: "Basement",
         // The household Stove's declared ranges, fan 0 allowed by Fuochista.
-        ranges: { power: { min: 1, max: 5 }, fan: { min: 0, max: 6 }, waterSetpoint: { min: 55, max: 80 } },
+        ranges: { power: { min: 1, max: 5 }, fan: { min: 0, max: 6 }, waterTemperature: { min: 55, max: 80 } },
         readAt: clock.now(),
         error: null,
         command: null,
-        reading: expect.objectContaining({ state: "off", power: 3, fan: 3, waterSetpoint: 70 }),
+        reading: expect.objectContaining({ state: "off", power: 3, fan: 3, waterTemperature: 70 }),
       },
     ]);
   });

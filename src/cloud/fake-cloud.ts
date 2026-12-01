@@ -15,12 +15,12 @@ export interface FakeCloud extends Cloud {
   setIgnoreWrites(ignore: boolean): void;
 }
 
-const INITIAL: RawState = { statusCode: 0, alarmCode: 0, power: 3, fan: 3, waterSetpoint: 70, waterTemperature: 40, chronoEnabled: false };
+const INITIAL: RawState = { statusCode: 0, alarmCode: 0, power: 3, fan: 3, waterTemperature: 70, measuredWaterTemperature: 40, chronoEnabled: false };
 const STATUS_START = 1;
 const STATUS_CLEANING_FINAL = 6;
 
 /** The ranges the household Stove's register map declares (fan min 1, though 0 works). */
-export const DECLARED_RANGES: StoveRanges = { power: { min: 1, max: 5 }, fan: { min: 1, max: 6 }, waterSetpoint: { min: 55, max: 80 } };
+export const DECLARED_RANGES: StoveRanges = { power: { min: 1, max: 5 }, fan: { min: 1, max: 6 }, waterTemperature: { min: 55, max: 80 } };
 
 /** A fake Stove; without ranges, it declares the household Stove's. */
 export type FakeStove = Omit<StoveInfo, "ranges"> & { ranges?: StoveRanges };

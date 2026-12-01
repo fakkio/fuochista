@@ -3,7 +3,7 @@ import { validateProgram } from "./validate.ts";
 import type { StoveRanges } from "../cloud/cloud.ts";
 
 // The household Stove's ranges, Fuochista's overrides applied (fan 0 allowed).
-const ranges: StoveRanges = { power: { min: 1, max: 5 }, fan: { min: 0, max: 6 }, waterSetpoint: { min: 55, max: 80 } };
+const ranges: StoveRanges = { power: { min: 1, max: 5 }, fan: { min: 0, max: 6 }, waterTemperature: { min: 55, max: 80 } };
 const validate = (input: unknown, r: StoveRanges = ranges) => validateProgram(input, r);
 
 const weekdays = ["mon", "tue", "wed", "thu", "fri"];
@@ -93,7 +93,7 @@ describe("Program validation", () => {
   });
 
   it("checks the values against the given Stove's ranges", () => {
-    const other: StoveRanges = { power: { min: 1, max: 9 }, fan: { min: 1, max: 3 }, waterSetpoint: { min: 40, max: 70 } };
+    const other: StoveRanges = { power: { min: 1, max: 9 }, fan: { min: 1, max: 3 }, waterTemperature: { min: 40, max: 70 } };
     const program = (step: object) => ({ name: "P", dayGroups: [{ days: ["mon"], steps: [{ time: "07:00", ...step }] }] });
     expect(validate(program({ power: 8, fan: 1, waterTemperature: 40 }), other).ok).toBe(true);
     expect(validate(program({ fan: 0 }), other)).toEqual({

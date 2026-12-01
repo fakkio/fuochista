@@ -1,5 +1,5 @@
 import type { StoveChanges } from "../cloud/cloud.ts";
-import { WEEKDAYS, type DayGroup, type Step } from "../programs/validate.ts";
+import { STEP_FIELDS, WEEKDAYS, type DayGroup, type Step } from "../programs/validate.ts";
 
 /** Step times are wall-clock times in the household's time zone, daylight saving included. */
 export const TIME_ZONE = "Europe/Rome";
@@ -22,9 +22,7 @@ function changesOf(step: Step): StoveChanges {
   if ("off" in step) return { on: false };
   const changes: StoveChanges = {};
   if (step.on) changes.on = true;
-  if (step.power !== undefined) changes.power = step.power;
-  if (step.fan !== undefined) changes.fan = step.fan;
-  if (step.waterTemperature !== undefined) changes.waterSetpoint = step.waterTemperature;
+  for (const field of STEP_FIELDS) if (step[field] !== undefined) changes[field] = step[field];
   return changes;
 }
 

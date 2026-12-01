@@ -26,7 +26,11 @@ _Avoid_: day type, profile
 
 **Water temperature**:
 The radiator water setpoint of the **Stove**. With no buffer tank, it is the only temperature the household sets, and the stove modulates its power to hold it.
-_Avoid_: boiler temperature, H2O
+_Avoid_: boiler temperature, H2O, water setpoint
+
+**Measured water temperature**:
+The temperature the radiator water in the **Stove** actually is at a given read, as the stove reports it. Fuochista only shows it: it is never set, and it rises toward the **Water temperature** as the stove heats.
+_Avoid_: current temperature, actual temperature, water temperature (for this meaning)
 
 **Ranges**:
 The values a **Stove** accepts for power, fan and **Water temperature**: those its register map declares, corrected by Fuochista where the map is wrong (fan 0, off, is allowed). Manual commands, **Programs** and **Steps** are all checked against them.
