@@ -5,8 +5,8 @@ export interface Program extends ProgramInput {
   id: number;
 }
 
-/** Which Program a Stove follows; programId null means none. */
-export interface ActiveProgram {
+/** The household's choice of Active Program for a Stove: programId null means none. */
+export interface ActiveProgramChoice {
   programId: number | null;
   paused: boolean;
 }
@@ -47,14 +47,15 @@ export function createProgramStore(db: Database) {
       return db.prepare("DELETE FROM programs WHERE stove_id = ? AND id = ?").run(stoveId, id).changes > 0;
     },
 
-    active(stoveId: string): ActiveProgram {
+    /** The household's choice: the id of the Program a Stove follows, if any, and whether it is paused. */
+    activeChoice(stoveId: string): ActiveProgramChoice {
       const row = db.prepare("SELECT program_id, paused FROM active_programs WHERE stove_id = ?").get(stoveId) as
         | { program_id: number; paused: number }
         | undefined;
       return row ? { programId: row.program_id, paused: row.paused === 1 } : { programId: null, paused: false };
     },
 
-    /** The Program a Stove follows, with its paused flag; null when it has none. */
+    /** The Active Program itself, Steps included, with its paused flag: what the core follows. Null when there is none. */
     activeProgram(stoveId: string): { program: Program; paused: boolean } | null {
       const row = db
         .prepare(
@@ -65,7 +66,7 @@ export function createProgramStore(db: Database) {
       return row ? { program: toProgram(row), paused: row.paused === 1 } : null;
     },
 
-    setActive(stoveId: string, { programId, paused }: ActiveProgram): void {
+    setActive(stoveId: string, { programId, paused }: ActiveProgramChoice): void {
       if (programId === null) db.prepare("DELETE FROM active_programs WHERE stove_id = ?").run(stoveId);
       else
         db.prepare(

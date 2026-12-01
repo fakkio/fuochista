@@ -201,7 +201,7 @@ export function createApp({ db, sessionSecret, secureCookies = true, publicDir =
     });
 
     app.get("/api/stoves/:id/active-program", (c) => {
-      return c.json(programs.active(c.req.param("id")));
+      return c.json(programs.activeChoice(c.req.param("id")));
     });
 
     app.put("/api/stoves/:id/active-program", async (c) => {
@@ -214,13 +214,13 @@ export function createApp({ db, sessionSecret, secureCookies = true, publicDir =
       const program = programId === null ? null : programs.get(id, programId as number);
       if (programId !== null && !program) return c.json(unknownProgram(), 404);
       // A Program saved under wider ranges is chosen or resumed only once it fits; pausing the current one is always allowed.
-      const current = programs.active(id);
+      const current = programs.activeChoice(id);
       if (program && (!paused || current.programId !== program.id)) {
         const result = validateProgram(program, rangesOf(id));
         if (!result.ok) return c.json(invalidProgram(result.problems), 400);
       }
       programs.setActive(id, { programId: programId as number | null, paused: programId !== null && paused });
-      return c.json(programs.active(id));
+      return c.json(programs.activeChoice(id));
     });
   }
 
