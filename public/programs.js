@@ -1,4 +1,6 @@
-// Programs of the first Stove: list, editor, and its Active Program.
+// Programs of the current Stove: list, editor, and its Active Program.
+import { currentStove, stoveUrl } from "./stove.js";
+
 const DAYS = [
   ["mon", "Lun"], ["tue", "Mar"], ["wed", "Mer"], ["thu", "Gio"], ["fri", "Ven"], ["sat", "Sab"], ["sun", "Dom"],
 ];
@@ -23,17 +25,12 @@ const activationError = section.querySelector('[data-testid="activation-error"]'
 let programs = [];
 let active = { programId: null, paused: false };
 let editingId = null;
-let stoveId = null;
-/** The Stove's ranges, as the service reports them. */
-let ranges = null;
 
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
   return node;
 };
-
-const stovePath = (path) => `/api/stoves/${encodeURIComponent(stoveId)}${path}`;
 
 async function api(method, path, body) {
   const res = await fetch(path, {
@@ -64,13 +61,13 @@ function renderList() {
 }
 
 async function load() {
-  programs = (await api("GET", stovePath("/programs"))).json;
-  active = (await api("GET", stovePath("/active-program"))).json;
+  programs = (await api("GET", stoveUrl("/programs"))).json;
+  active = (await api("GET", stoveUrl("/active-program"))).json;
   renderList();
 }
 
 async function setActive(programId, paused) {
-  const res = await api("PUT", stovePath("/active-program"), { programId, paused });
+  const res = await api("PUT", stoveUrl("/active-program"), { programId, paused });
   if (res.ok) active = res.json;
   // A Program saved under wider ranges can't be followed until it is edited to fit.
   activationError.textContent = res.ok ? "" : (res.json.problems ?? [{}]).map(describe).join(" ");
@@ -79,7 +76,7 @@ async function setActive(programId, paused) {
 }
 
 async function remove(program) {
-  await api("DELETE", stovePath(`/programs/${program.id}`));
+  await api("DELETE", stoveUrl(`/programs/${program.id}`));
   await load();
 }
 
@@ -98,7 +95,7 @@ function stepRow(step, index) {
   );
   select.value = action;
   const values = FIELDS.map(([name, label]) => {
-    const { min, max } = ranges[name];
+    const { min, max } = currentStove.ranges[name];
     return el("label", {}, label, el("input", { name, type: "number", min, max, step: 1, value: step[name] ?? "" }));
   });
   const syncValues = () => values.forEach((v) => (v.hidden = select.value === "off"));
@@ -216,7 +213,7 @@ function describe(problem) {
 editor.addEventListener("submit", async (event) => {
   event.preventDefault();
   const body = readEditor();
-  const res = editingId === null ? await api("POST", stovePath("/programs"), body) : await api("PUT", stovePath(`/programs/${editingId}`), body);
+  const res = editingId === null ? await api("POST", stoveUrl("/programs"), body) : await api("PUT", stoveUrl(`/programs/${editingId}`), body);
   if (!res.ok) {
     errorBox.textContent = (res.json.problems ?? [{}]).map(describe).join(" ");
     errorBox.hidden = false;
@@ -230,8 +227,5 @@ document.getElementById("new-program").addEventListener("click", () => openEdito
 document.getElementById("add-group").addEventListener("click", () => groupsBox.append(groupBox({ days: [], steps: [] }, groupsBox.children.length)));
 document.getElementById("cancel-edit").addEventListener("click", () => (editor.hidden = true));
 
-const stoves = await (await fetch("/api/stoves")).json();
-stoveId = stoves[0]?.id ?? null;
-ranges = stoves[0]?.ranges ?? null;
-if (stoveId) await load();
+if (currentStove) await load();
 else section.hidden = true;

@@ -1,3 +1,5 @@
+import { currentStove, stoveUrl } from "./stove.js";
+
 const res = await fetch("/api/me");
 if (!res.ok) {
   location.assign("/login");
@@ -23,7 +25,6 @@ const STATE_LABELS = {
 const section = document.getElementById("stove");
 const field = (id) => section.querySelector(`[data-testid="${id}"]`);
 const refreshButton = document.getElementById("refresh");
-let stoveId = null;
 
 function render(stove) {
   const show = (value, unit = "") => (value === null ? "–" : `${value}${unit}`);
@@ -42,10 +43,10 @@ function render(stove) {
 
 // Opening the app reuses a reading younger than 30 s; tapping "refresh" always reads the Stove.
 async function refresh({ force = false } = {}) {
-  if (!stoveId) return;
+  if (!currentStove) return;
   refreshButton.disabled = true;
   try {
-    const res = await fetch(`/api/stoves/${encodeURIComponent(stoveId)}/refresh`, {
+    const res = await fetch(stoveUrl("/refresh"), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ force }),
@@ -105,7 +106,7 @@ function renderControls(stove) {
 async function pollStove() {
   const res = await fetch("/api/stoves");
   if (!res.ok) return;
-  const stove = (await res.json()).find((s) => s.id === stoveId);
+  const stove = (await res.json()).find((s) => s.id === currentStove.id);
   if (stove) showStove(stove);
 }
 
@@ -115,8 +116,8 @@ function showStove(stove) {
 }
 
 async function sendCommand(changes) {
-  if (!stoveId) return;
-  const res = await fetch(`/api/stoves/${encodeURIComponent(stoveId)}/command`, {
+  if (!currentStove) return;
+  const res = await fetch(stoveUrl("/command"), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(changes),
@@ -139,12 +140,10 @@ valuesForm.addEventListener("submit", (event) => {
   sendCommand(Object.fromEntries(selects.map((s) => [s.name, Number(s.value)])));
 });
 
-// Show the last known status at once, then read the Stove fresh (the UI shows the first Stove).
-const stoves = await (await fetch("/api/stoves")).json();
-if (stoves.length > 0) {
-  stoveId = stoves[0].id;
-  fillSelects(stoves[0].ranges);
-  showStove(stoves[0]);
+// Show the last known status at once, then read the Stove fresh.
+if (currentStove) {
+  fillSelects(currentStove.ranges);
+  showStove(currentStove);
   refresh();
 } else {
   field("state").textContent = "Nessuna stufa trovata";
