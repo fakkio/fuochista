@@ -203,9 +203,8 @@ interface StoveSlot {
   pendingCommand: PendingCommand | null;
   /** The Step being applied. */
   step: StepRun | null;
-  /** When the Stove was last switched on or off, by Fuochista or (as a read revealed) from outside. */
-  lastIgnitionAt: number | null;
-  lastShutdownAt: number | null;
+  /** When the Stove was last switched on and off, by Fuochista or (as a read revealed) from outside. */
+  switches: StoveSwitches;
   /** Whether this run already wrote the Chrono off, so a switch-off that didn't take is not repeated until a restart. */
   chronoSwitchOffSent: boolean;
   /** Whether the household was told about the Chrono being on again now. */
@@ -250,12 +249,12 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
 
   /** Records an ignition or shutdown, in the slot and in the memory, so a restart still knows it. */
   function recordIgnition(slot: StoveSlot, at: number) {
-    slot.lastIgnitionAt = at;
+    slot.switches = { ...slot.switches, ignitionAt: at };
     memory.recordIgnition(slot.view.id, at);
   }
 
   function recordShutdown(slot: StoveSlot, at: number) {
-    slot.lastShutdownAt = at;
+    slot.switches = { ...slot.switches, shutdownAt: at };
     memory.recordShutdown(slot.view.id, at);
   }
 
@@ -273,9 +272,9 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
     }
     const wasBurning = BURNING_STATES.has(before.state);
     const isBurning = BURNING_STATES.has(after.state);
-    if (!wasBurning && isBurning && (slot.lastIgnitionAt ?? -Infinity) < beforeAt) recordIgnition(slot, now);
+    if (!wasBurning && isBurning && (slot.switches.ignitionAt ?? -Infinity) < beforeAt) recordIgnition(slot, now);
     const isStopped = after.state === "off" || after.state === "shutting_down";
-    if (wasBurning && isStopped && (slot.lastShutdownAt ?? -Infinity) < beforeAt) recordShutdown(slot, now);
+    if (wasBurning && isStopped && (slot.switches.shutdownAt ?? -Infinity) < beforeAt) recordShutdown(slot, now);
   }
 
   /** Throws when a protection blocks writing `changes` now. */
@@ -283,16 +282,17 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
     const state = slot.view.reading?.state ?? null;
     const now = clock.now();
     const minutes = Math.round(minOnOffGapMs / MIN);
+    const { ignitionAt, shutdownAt } = slot.switches;
     if (state === "alarm" && !(changes.on === false && Object.keys(changes).length === 1)) {
       throw new CommandRefusedError("alarm", "La stufa è in allarme: è permesso solo lo spegnimento.");
     }
     if (changes.on === true) {
       if (state !== "off") throw new CommandRefusedError("wrong_state", "La stufa si può accendere solo quando è spenta.");
-      if (slot.lastShutdownAt !== null && now - slot.lastShutdownAt < minOnOffGapMs) {
+      if (shutdownAt !== null && now - shutdownAt < minOnOffGapMs) {
         throw new CommandRefusedError("too_soon", `Devono passare almeno ${minutes} minuti dallo spegnimento.`);
       }
     }
-    if (changes.on === false && slot.lastIgnitionAt !== null && now - slot.lastIgnitionAt < minOnOffGapMs) {
+    if (changes.on === false && ignitionAt !== null && now - ignitionAt < minOnOffGapMs) {
       throw new CommandRefusedError("too_soon", `Devono passare almeno ${minutes} minuti dall'accensione.`);
     }
     if (writesLeft() <= 0) {
@@ -484,7 +484,7 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
   function begin(slot: StoveSlot, changes: StoveChanges): PendingCommand | null {
     const toWrite = remaining(slot.view.reading, changes, "burning");
     // An ignition or shutdown sent after the last read makes that reading's on/off stale: don't trust it to skip one.
-    const lastSwitch = Math.max(slot.lastIgnitionAt ?? -Infinity, slot.lastShutdownAt ?? -Infinity);
+    const lastSwitch = Math.max(slot.switches.ignitionAt ?? -Infinity, slot.switches.shutdownAt ?? -Infinity);
     if (changes.on !== undefined && slot.view.readAt !== null && lastSwitch >= slot.view.readAt) toWrite.on = changes.on;
     const nothingToDo = Object.keys(toWrite).length === 0;
     if (!nothingToDo) guard(slot, toWrite); // a refused command leaves the previous one being confirmed
@@ -610,8 +610,7 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
       for (const s of stoves) {
         if (slots.has(s.id)) continue;
         // The remembered switches come in with the slot, so no command is ever guarded without them.
-        const { ignitionAt, shutdownAt } = memory.lastSwitches(s.id);
-        slots.set(s.id, { view: { id: s.id, name: s.name, ranges: correctedRanges(s.ranges), reading: null, readAt: null, error: null, command: null }, timer: null, inFlight: null, alarmNotified: false, pendingCommand: null, step: null, lastIgnitionAt: ignitionAt, lastShutdownAt: shutdownAt, chronoSwitchOffSent: false, chronoNotified: false });
+        slots.set(s.id, { view: { id: s.id, name: s.name, ranges: correctedRanges(s.ranges), reading: null, readAt: null, error: null, command: null }, timer: null, inFlight: null, alarmNotified: false, pendingCommand: null, step: null, switches: memory.lastSwitches(s.id), chronoSwitchOffSent: false, chronoNotified: false });
       }
       await Promise.all([...slots.values()].map(read));
     } catch {
