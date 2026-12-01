@@ -8,7 +8,7 @@ export type Weekday = (typeof WEEKDAYS)[number];
 const FIELD_RANGE = { power: "power", fan: "fan", waterTemperature: "waterSetpoint" } as const satisfies Record<string, keyof StoveRanges>;
 export type StepField = keyof typeof FIELD_RANGE;
 
-/** Minimum gap between an ignition and a shutdown, in either order. */
+/** Minimum gap between an ignition and a shutdown, in either order: the one source for Program validation and the core's protection. */
 export const MIN_ON_OFF_GAP_MINUTES = 30;
 
 /** A Step either switches the Stove off, or sets a non-empty subset of {on, power, fan, water temperature}. */
