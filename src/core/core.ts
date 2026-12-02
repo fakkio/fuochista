@@ -188,7 +188,7 @@ interface StepRun {
   command: PendingCommand | null;
 }
 
-interface StoveSlot {
+interface TrackedStove {
   view: StoveView;
   timer: unknown;
   inFlight: Promise<StoveView> | null;
@@ -207,7 +207,7 @@ interface StoveSlot {
 }
 
 export function createCore({ cloud, clock, notifier = silentNotifier, programs, memory, confirmDelayMs = CONFIRM_DELAY_MS, minOnOffGapMs = MIN_ON_OFF_GAP_MS }: CoreOptions) {
-  const slots = new Map<string, StoveSlot>();
+  const tracked = new Map<string, TrackedStove>();
   let startTimer: unknown = null;
   let stopped = false;
   // Steps are looked for once a minute, in the interval since the previous look: none before start-up.
@@ -242,37 +242,37 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
     });
   }
 
-  /** Records an ignition or shutdown, in the slot and in the memory, so a restart still knows it. */
-  function recordSwitches(slot: StoveSlot, switched: NewSwitches) {
-    slot.switches = { ...slot.switches, ...switched };
-    memory.recordSwitches(slot.view.id, switched);
+  /** Records an ignition or shutdown, in the core and in the memory, so a restart still knows it. */
+  function recordSwitches(stove: TrackedStove, switched: NewSwitches) {
+    stove.switches = { ...stove.switches, ...switched };
+    memory.recordSwitches(stove.view.id, switched);
   }
 
   /** Records ignitions and shutdowns a read reveals, unless Fuochista sent them since the previous read. */
-  function noticeSwitch(slot: StoveSlot, before: StoveReading | null, beforeAt: number | null) {
-    const after = slot.view.reading;
+  function noticeSwitch(stove: TrackedStove, before: StoveReading | null, beforeAt: number | null) {
+    const after = stove.view.reading;
     if (!after) return;
     const now = clock.now();
     if (!before || beforeAt === null) {
       // First read (start-up, restart): what happened while the service was down is unknown, so a Stove
       // caught mid-switch counts as having just switched, whatever the memory says.
-      if (after.state === "starting") recordSwitches(slot, { ignitionAt: now });
-      if (after.state === "shutting_down") recordSwitches(slot, { shutdownAt: now });
+      if (after.state === "starting") recordSwitches(stove, { ignitionAt: now });
+      if (after.state === "shutting_down") recordSwitches(stove, { shutdownAt: now });
       return;
     }
     const wasBurning = BURNING_STATES.has(before.state);
     const isBurning = BURNING_STATES.has(after.state);
-    if (!wasBurning && isBurning && (slot.switches.ignitionAt ?? -Infinity) < beforeAt) recordSwitches(slot, { ignitionAt: now });
+    if (!wasBurning && isBurning && (stove.switches.ignitionAt ?? -Infinity) < beforeAt) recordSwitches(stove, { ignitionAt: now });
     const isStopped = after.state === "off" || after.state === "shutting_down";
-    if (wasBurning && isStopped && (slot.switches.shutdownAt ?? -Infinity) < beforeAt) recordSwitches(slot, { shutdownAt: now });
+    if (wasBurning && isStopped && (stove.switches.shutdownAt ?? -Infinity) < beforeAt) recordSwitches(stove, { shutdownAt: now });
   }
 
   /** Throws when a protection blocks writing `changes` now. */
-  function guard(slot: StoveSlot, changes: StoveChanges) {
-    const state = slot.view.reading?.state ?? null;
+  function guard(stove: TrackedStove, changes: StoveChanges) {
+    const state = stove.view.reading?.state ?? null;
     const now = clock.now();
     const minutes = Math.round(minOnOffGapMs / MIN);
-    const { ignitionAt, shutdownAt } = slot.switches;
+    const { ignitionAt, shutdownAt } = stove.switches;
     if (state === "alarm" && !(changes.on === false && Object.keys(changes).length === 1)) {
       throw new CommandRefusedError("alarm", "La stufa è in allarme: è permesso solo lo spegnimento.");
     }
@@ -307,25 +307,25 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
     });
   }
 
-  function noticeAlarm(slot: StoveSlot) {
-    const { reading, name, id } = slot.view;
+  function noticeAlarm(stove: TrackedStove) {
+    const { reading, name, id } = stove.view;
     const inAlarm = reading?.state === "alarm";
-    if (inAlarm && !slot.alarmNotified) {
+    if (inAlarm && !stove.alarmNotified) {
       notify({ kind: "alarm", tag: `alarm:${id}`, title: "Stufa in allarme", body: `${name}: allarme (codice ${reading.alarmCode}, stato ${reading.statusCode}).` });
     }
-    slot.alarmNotified = inAlarm;
+    stove.alarmNotified = inAlarm;
   }
 
   /**
    * Keeps the Chrono from competing with the Programs: switches it off the first time, then only watches it.
    * The switch-off counts as done, and is never written again, once a read shows the Chrono off.
    */
-  async function noticeChrono(slot: StoveSlot) {
-    const { reading, id, name } = slot.view;
+  async function noticeChrono(stove: TrackedStove) {
+    const { reading, id, name } = stove.view;
     if (!reading) return;
     if (memory.chronoSwitchedOff(id)) {
       // Switched back on from the official app or the panel: the household decides, Fuochista only tells them.
-      if (reading.chronoEnabled && !slot.chronoNotified) {
+      if (reading.chronoEnabled && !stove.chronoNotified) {
         notify({
           kind: "chrono_enabled",
           tag: `chrono:${id}`,
@@ -333,224 +333,224 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
           body: `${name}: il Chrono della stufa è di nuovo acceso e si sovrappone ai Programmi. Spegnilo dall'app ufficiale o dal pannello.`,
         });
       }
-      slot.chronoNotified = reading.chronoEnabled;
+      stove.chronoNotified = reading.chronoEnabled;
       return;
     }
     if (!reading.chronoEnabled) return memory.recordChronoSwitchedOff(id);
     // A command or Step under way keeps the Stove: the switch-off waits for a later read.
-    if (slot.chronoSwitchOffSent || slot.pendingCommand || slot.step) return;
+    if (stove.chronoSwitchOffSent || stove.pendingCommand || stove.step) return;
     let cmd: PendingCommand | null;
     try {
-      cmd = begin(slot, { chronoEnabled: false });
+      cmd = begin(stove, { chronoEnabled: false });
     } catch (err) {
       if (err instanceof CommandRefusedError) return; // a protection holds it back: try again at a later read
       throw err;
     }
-    slot.chronoSwitchOffSent = true;
-    if (cmd) await dispatch(slot, cmd);
+    stove.chronoSwitchOffSent = true;
+    if (cmd) await dispatch(stove, cmd);
   }
 
-  function schedule(slot: StoveSlot) {
+  function schedule(stove: TrackedStove) {
     if (stopped) return;
-    if (slot.timer !== null) clock.clearTimeout(slot.timer);
+    if (stove.timer !== null) clock.clearTimeout(stove.timer);
     // Fast only while the Stove is burning; off, alarm and unknown states change rarely.
-    const active = ACTIVE_STATES.has(slot.view.reading?.state ?? "off");
-    slot.timer = clock.setTimeout(() => {
-      slot.timer = null;
-      void read(slot);
+    const active = ACTIVE_STATES.has(stove.view.reading?.state ?? "off");
+    stove.timer = clock.setTimeout(() => {
+      stove.timer = null;
+      void read(stove);
     }, active ? READ_INTERVAL_ACTIVE_MS : READ_INTERVAL_OFF_MS);
   }
 
   /** Reads one Stove; concurrent requests share the read already in flight. */
-  function read(slot: StoveSlot): Promise<StoveView> {
-    slot.inFlight ??= (async () => {
+  function read(stove: TrackedStove): Promise<StoveView> {
+    stove.inFlight ??= (async () => {
       try {
-        const reading = await cloud.readStatus(slot.view.id);
-        const { reading: before, readAt: beforeAt } = slot.view;
-        slot.view = { ...slot.view, reading, readAt: clock.now(), error: null };
+        const reading = await cloud.readStatus(stove.view.id);
+        const { reading: before, readAt: beforeAt } = stove.view;
+        stove.view = { ...stove.view, reading, readAt: clock.now(), error: null };
         cloudAnswered();
-        noticeSwitch(slot, before, beforeAt);
-        noticeAlarm(slot);
-        await noticeChrono(slot);
+        noticeSwitch(stove, before, beforeAt);
+        noticeAlarm(stove);
+        await noticeChrono(stove);
       } catch (err) {
-        slot.view = { ...slot.view, error: (err as Error).message };
+        stove.view = { ...stove.view, error: (err as Error).message };
         cloudFailed();
       } finally {
-        slot.inFlight = null;
-        schedule(slot);
+        stove.inFlight = null;
+        schedule(stove);
       }
-      return slot.view;
+      return stove.view;
     })();
-    return slot.inFlight;
+    return stove.inFlight;
   }
 
   /** Sends a write; a failure isn't fatal, since the confirming read finds the values missing and retries. Over the cap it sends nothing. */
-  async function send(slot: StoveSlot, changes: StoveChanges) {
+  async function send(stove: TrackedStove, changes: StoveChanges) {
     if (writesLeft() <= 0) return capReached(); // a safety net: guard() already refused commands and retries over the cap
     writeTimes.push(clock.now());
-    if (changes.on === true) recordSwitches(slot, { ignitionAt: clock.now() });
-    if (changes.on === false) recordSwitches(slot, { shutdownAt: clock.now() });
+    if (changes.on === true) recordSwitches(stove, { ignitionAt: clock.now() });
+    if (changes.on === false) recordSwitches(stove, { shutdownAt: clock.now() });
     try {
-      await cloud.write(slot.view.id, changes);
+      await cloud.write(stove.view.id, changes);
       cloudAnswered();
     } catch {
       cloudFailed();
     }
   }
 
-  function settle(slot: StoveSlot, status: CommandStatus) {
-    const command = slot.view.command;
-    const pending = slot.pendingCommand;
-    slot.pendingCommand = null;
+  function settle(stove: TrackedStove, status: CommandStatus) {
+    const command = stove.view.command;
+    const pending = stove.pendingCommand;
+    stove.pendingCommand = null;
     if (!command) return;
-    slot.view = { ...slot.view, command: { ...command, status } };
-    const run = slot.step;
+    stove.view = { ...stove.view, command: { ...command, status } };
+    const run = stove.step;
     if (run && run.command === pending) {
       run.command = null;
-      if (status === "confirmed") slot.step = null;
-      else stepFailed(slot, run);
+      if (status === "confirmed") stove.step = null;
+      else stepFailed(stove, run);
     }
     if (status === "failed") {
       // Fuochista's own Chrono switch-off says so: nobody in the household sent it.
       const chrono = command.changes.chronoEnabled === false;
       notify({
         kind: "command_unconfirmed",
-        tag: `command:${slot.view.id}`,
+        tag: `command:${stove.view.id}`,
         title: chrono ? "Chrono non spento" : "Comando non confermato",
         body: chrono
-          ? `${slot.view.name}: il Chrono della stufa non si è spento. Spegnilo dall'app ufficiale o dal pannello.`
-          : `${slot.view.name}: la stufa non ha confermato il comando. Controlla lo stato.`,
+          ? `${stove.view.name}: il Chrono della stufa non si è spento. Spegnilo dall'app ufficiale o dal pannello.`
+          : `${stove.view.name}: la stufa non ha confermato il comando. Controlla lo stato.`,
       });
     }
   }
 
-  function checkLater(slot: StoveSlot, ms: number) {
-    const cmd = slot.pendingCommand;
+  function checkLater(stove: TrackedStove, ms: number) {
+    const cmd = stove.pendingCommand;
     if (!cmd || stopped) return;
-    cmd.timer = clock.setTimeout(() => void check(slot), ms);
+    cmd.timer = clock.setTimeout(() => void check(stove), ms);
   }
 
   /** Reads the Stove, then confirms the command, retries it once, keeps waiting for an ignition, or fails it. */
-  async function check(slot: StoveSlot) {
-    const cmd = slot.pendingCommand;
+  async function check(stove: TrackedStove) {
+    const cmd = stove.pendingCommand;
     if (!cmd) return;
     cmd.timer = null;
-    await read(slot);
-    if (slot.pendingCommand !== cmd) return; // a newer command took over meanwhile
-    const deadline = slot.view.command!.issuedAt + IGNITION_CONFIRM_WINDOW_MS;
+    await read(stove);
+    if (stove.pendingCommand !== cmd) return; // a newer command took over meanwhile
+    const deadline = stove.view.command!.issuedAt + IGNITION_CONFIRM_WINDOW_MS;
     const now = clock.now();
-    if (slot.view.error !== null) {
+    if (stove.view.error !== null) {
       cmd.failedReads++;
       const waitingIgnition = cmd.changes.on === true && now < deadline;
-      if (!waitingIgnition && cmd.failedReads >= MAX_FAILED_CONFIRM_READS) return settle(slot, "failed");
-      return checkLater(slot, waitingIgnition ? Math.min(IGNITION_RECHECK_MS, deadline - now) : confirmDelayMs);
+      if (!waitingIgnition && cmd.failedReads >= MAX_FAILED_CONFIRM_READS) return settle(stove, "failed");
+      return checkLater(stove, waitingIgnition ? Math.min(IGNITION_RECHECK_MS, deadline - now) : confirmDelayMs);
     }
     // Ignitions are never retried; everything else, shutdowns included, gets one retry.
-    const { on, ...rest } = unconfirmed(slot.view.reading, cmd.changes);
+    const { on, ...rest } = unconfirmed(stove.view.reading, cmd.changes);
     const ignitionLeft = on === true;
     const retryable: StoveChanges = on === false ? { ...rest, on } : rest;
     if (Object.keys(retryable).length > 0) {
-      if (cmd.retried) return settle(slot, "failed");
+      if (cmd.retried) return settle(stove, "failed");
       cmd.retried = true;
       // The confirming read may have found the Stove in alarm: a retry obeys the protections like a new command.
       try {
-        guard(slot, retryable);
+        guard(stove, retryable);
       } catch (err) {
-        if (err instanceof CommandRefusedError) return settle(slot, "failed");
+        if (err instanceof CommandRefusedError) return settle(stove, "failed");
         throw err;
       }
-      await send(slot, retryable);
-      return checkLater(slot, confirmDelayMs);
+      await send(stove, retryable);
+      return checkLater(stove, confirmDelayMs);
     }
-    if (!ignitionLeft) return settle(slot, "confirmed");
-    if (now >= deadline) return settle(slot, "failed");
-    checkLater(slot, Math.min(IGNITION_RECHECK_MS, deadline - now));
+    if (!ignitionLeft) return settle(stove, "confirmed");
+    if (now >= deadline) return settle(stove, "failed");
+    checkLater(stove, Math.min(IGNITION_RECHECK_MS, deadline - now));
   }
 
   /**
    * Makes `changes` the Stove's command, writing only where it differs from the last reading.
    * Returns what must be sent, or null when the Stove is already there. Throws when a protection refuses it.
    */
-  function begin(slot: StoveSlot, changes: StoveChanges): PendingCommand | null {
-    const toWrite = toBeWritten(slot.view.reading, changes);
+  function begin(stove: TrackedStove, changes: StoveChanges): PendingCommand | null {
+    const toWrite = toBeWritten(stove.view.reading, changes);
     // An ignition or shutdown sent after the last read makes that reading's on/off stale: don't trust it to skip one.
-    const lastSwitch = Math.max(slot.switches.ignitionAt ?? -Infinity, slot.switches.shutdownAt ?? -Infinity);
-    if (changes.on !== undefined && slot.view.readAt !== null && lastSwitch >= slot.view.readAt) toWrite.on = changes.on;
+    const lastSwitch = Math.max(stove.switches.ignitionAt ?? -Infinity, stove.switches.shutdownAt ?? -Infinity);
+    if (changes.on !== undefined && stove.view.readAt !== null && lastSwitch >= stove.view.readAt) toWrite.on = changes.on;
     const nothingToDo = Object.keys(toWrite).length === 0;
-    if (!nothingToDo) guard(slot, toWrite); // a refused command leaves the previous one being confirmed
-    if (slot.pendingCommand?.timer) clock.clearTimeout(slot.pendingCommand.timer);
+    if (!nothingToDo) guard(stove, toWrite); // a refused command leaves the previous one being confirmed
+    if (stove.pendingCommand?.timer) clock.clearTimeout(stove.pendingCommand.timer);
     // A Chrono switch-off left unconfirmed is tried again at a later read, so taking over never loses it.
-    if (slot.pendingCommand?.changes.chronoEnabled === false) slot.chronoSwitchOffSent = false;
-    slot.pendingCommand = null;
-    slot.view = { ...slot.view, command: { changes, status: nothingToDo ? "confirmed" : "pending", issuedAt: clock.now() } };
+    if (stove.pendingCommand?.changes.chronoEnabled === false) stove.chronoSwitchOffSent = false;
+    stove.pendingCommand = null;
+    stove.view = { ...stove.view, command: { changes, status: nothingToDo ? "confirmed" : "pending", issuedAt: clock.now() } };
     if (nothingToDo) return null;
     const cmd: PendingCommand = { changes: toWrite, retried: false, failedReads: 0, timer: null };
-    slot.pendingCommand = cmd;
+    stove.pendingCommand = cmd;
     return cmd;
   }
 
   /** Writes a command begun by `begin`, then waits to confirm it. */
-  async function dispatch(slot: StoveSlot, cmd: PendingCommand) {
-    await send(slot, cmd.changes);
-    if (slot.pendingCommand === cmd) checkLater(slot, confirmDelayMs);
+  async function dispatch(stove: TrackedStove, cmd: PendingCommand) {
+    await send(stove, cmd.changes);
+    if (stove.pendingCommand === cmd) checkLater(stove, confirmDelayMs);
   }
 
   /** Applies a Step: reads the Stove first, so a change made at the panel since the last read is overwritten as written. */
-  async function applyStep(slot: StoveSlot, run: StepRun) {
+  async function applyStep(stove: TrackedStove, run: StepRun) {
     run.timer = null;
-    if (!followedProgram(slot)) return dropStep(slot); // paused or deactivated since the Step came due
-    await read(slot);
-    if (slot.step !== run) return;
-    if (slot.view.error !== null) return stepFailed(slot, run);
+    if (!followedProgram(stove)) return dropStep(stove); // paused or deactivated since the Step came due
+    await read(stove);
+    if (stove.step !== run) return;
+    if (stove.view.error !== null) return stepFailed(stove, run);
     let cmd: PendingCommand | null;
     try {
-      cmd = begin(slot, run.occurrence.changes);
+      cmd = begin(stove, run.occurrence.changes);
     } catch (err) {
-      if (err instanceof CommandRefusedError) return stepFailed(slot, run);
+      if (err instanceof CommandRefusedError) return stepFailed(stove, run);
       throw err;
     }
     if (!cmd) {
-      slot.step = null;
+      stove.step = null;
       return;
     }
     run.command = cmd;
-    await dispatch(slot, cmd);
+    await dispatch(stove, cmd);
   }
 
   /** Tries a Step again later, or past its grace window gives it up as a Skipped Step. */
-  function stepFailed(slot: StoveSlot, run: StepRun) {
+  function stepFailed(stove: TrackedStove, run: StepRun) {
     if (stopped) return;
     const now = clock.now();
     if (now >= run.deadline) {
-      slot.step = null;
-      return stepSkipped(slot, run.occurrence);
+      stove.step = null;
+      return stepSkipped(stove, run.occurrence);
     }
-    run.timer = clock.setTimeout(() => void applyStep(slot, run), Math.min(STEP_RETRY_MS, run.deadline - now));
+    run.timer = clock.setTimeout(() => void applyStep(stove, run), Math.min(STEP_RETRY_MS, run.deadline - now));
   }
 
-  function stepSkipped(slot: StoveSlot, occurrence: StepOccurrence, why?: string) {
+  function stepSkipped(stove: TrackedStove, occurrence: StepOccurrence, why?: string) {
     notify({
       kind: "skipped_step",
-      tag: `step:${slot.view.id}`,
+      tag: `step:${stove.view.id}`,
       title: "Passo saltato",
-      body: `${slot.view.name}: il passo delle ${occurrence.time} non è stato applicato${why ? `: ${why}` : ""}.`,
+      body: `${stove.view.name}: il passo delle ${occurrence.time} non è stato applicato${why ? `: ${why}` : ""}.`,
     });
   }
 
   /** Whether a Step sets a value its Stove doesn't accept (its ranges changed since the Program was saved). */
-  function outOfRange(slot: StoveSlot, occurrence: StepOccurrence) {
-    return Object.entries(occurrence.changes).some(([key, value]) => changeProblem(key, value, slot.view.ranges) !== null);
+  function outOfRange(stove: TrackedStove, occurrence: StepOccurrence) {
+    return Object.entries(occurrence.changes).some(([key, value]) => changeProblem(key, value, stove.view.ranges) !== null);
   }
 
   /** The Program a Stove follows now, or null when it has none or it is paused. */
-  function followedProgram(slot: StoveSlot) {
-    const active = programs?.activeProgram(slot.view.id);
+  function followedProgram(stove: TrackedStove) {
+    const active = programs?.activeProgram(stove.view.id);
     return active && !active.paused ? active.program : null;
   }
 
-  function dropStep(slot: StoveSlot) {
-    if (slot.step?.timer) clock.clearTimeout(slot.step.timer);
-    slot.step = null;
+  function dropStep(stove: TrackedStove) {
+    if (stove.step?.timer) clock.clearTimeout(stove.step.timer);
+    stove.step = null;
   }
 
   /** Starts the Steps that came due since the previous look, for every Stove that follows an unpaused Program. */
@@ -559,30 +559,30 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
     const now = clock.now();
     const from = lastTick ?? now;
     lastTick = now;
-    for (const slot of slots.values()) {
-      const program = followedProgram(slot);
+    for (const stove of tracked.values()) {
+      const program = followedProgram(stove);
       if (!program) continue;
-      const before = slot.step;
-      for (const occurrence of occurrencesBetween(program.dayGroups, from, now)) takeStep(slot, occurrence, now);
+      const before = stove.step;
+      for (const occurrence of occurrencesBetween(program.dayGroups, from, now)) takeStep(stove, occurrence, now);
       // Only the last Step that came due is applied: after a clock jump, the earlier ones gave way to it.
-      if (slot.step && slot.step !== before) void applyStep(slot, slot.step);
+      if (stove.step && stove.step !== before) void applyStep(stove, stove.step);
     }
     scheduleTick();
   }
 
   /** Makes a Step that came due the one the Stove is to be put in, or skips it. */
-  function takeStep(slot: StoveSlot, occurrence: StepOccurrence, now: number) {
+  function takeStep(stove: TrackedStove, occurrence: StepOccurrence, now: number) {
     // Retrying can't make it fit: given up at once, leaving any Step under way alone.
-    if (outOfRange(slot, occurrence)) return stepSkipped(slot, occurrence, "valori fuori dai limiti della stufa");
-    const previous = slot.step;
+    if (outOfRange(stove, occurrence)) return stepSkipped(stove, occurrence, "valori fuori dai limiti della stufa");
+    const previous = stove.step;
     // A Stove still being switched off by a Step only gives way to an ignition: values alone would leave it on.
-    if (previous && switchesOff(previous.occurrence) && occurrence.changes.on !== true) return stepSkipped(slot, occurrence);
+    if (previous && switchesOff(previous.occurrence) && occurrence.changes.on !== true) return stepSkipped(stove, occurrence);
     const deadline = switchesOff(occurrence) ? Infinity : occurrence.at + STEP_GRACE_MS;
-    if (now >= deadline) return stepSkipped(slot, occurrence); // came due long ago: the clock jumped
+    if (now >= deadline) return stepSkipped(stove, occurrence); // came due long ago: the clock jumped
     // A Step still waiting to be applied gives way to the next one; one already sent is left to its confirmation.
-    dropStep(slot);
-    if (previous && !previous.command) stepSkipped(slot, previous.occurrence);
-    slot.step = { occurrence, deadline, timer: null, command: null };
+    dropStep(stove);
+    if (previous && !previous.command) stepSkipped(stove, previous.occurrence);
+    stove.step = { occurrence, deadline, timer: null, command: null };
   }
 
   /** Looks for Steps again at the next minute boundary: Step times are whole minutes. */
@@ -598,11 +598,11 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
       const stoves = await cloud.listStoves();
       cloudAnswered();
       for (const s of stoves) {
-        if (slots.has(s.id)) continue;
-        // The remembered switches come in with the slot, so no command is ever guarded without them.
-        slots.set(s.id, { view: { id: s.id, name: s.name, ranges: correctedRanges(s.ranges), reading: null, readAt: null, error: null, command: null }, timer: null, inFlight: null, alarmNotified: false, pendingCommand: null, step: null, switches: memory.lastSwitches(s.id), chronoSwitchOffSent: false, chronoNotified: false });
+        if (tracked.has(s.id)) continue;
+        // The remembered switches come in with the Stove, so no command is ever guarded without them.
+        tracked.set(s.id, { view: { id: s.id, name: s.name, ranges: correctedRanges(s.ranges), reading: null, readAt: null, error: null, command: null }, timer: null, inFlight: null, alarmNotified: false, pendingCommand: null, step: null, switches: memory.lastSwitches(s.id), chronoSwitchOffSent: false, chronoNotified: false });
       }
-      await Promise.all([...slots.values()].map(read));
+      await Promise.all([...tracked.values()].map(read));
     } catch {
       cloudFailed();
       // The cloud is down at start-up: try to discover the Stoves again later.
@@ -618,24 +618,24 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
       stopped = true;
       if (startTimer !== null) clock.clearTimeout(startTimer);
       if (tickTimer !== null) clock.clearTimeout(tickTimer);
-      for (const slot of slots.values()) {
-        if (slot.timer !== null) clock.clearTimeout(slot.timer);
-        if (slot.pendingCommand?.timer) clock.clearTimeout(slot.pendingCommand.timer);
-        dropStep(slot);
+      for (const stove of tracked.values()) {
+        if (stove.timer !== null) clock.clearTimeout(stove.timer);
+        if (stove.pendingCommand?.timer) clock.clearTimeout(stove.pendingCommand.timer);
+        dropStep(stove);
       }
     },
 
     stoves(): StoveView[] {
-      return [...slots.values()].map((s) => s.view);
+      return [...tracked.values()].map((s) => s.view);
     },
 
     /** Reads a Stove now (app opened, "refresh" pressed) unless the last read is fresh; the cadence restarts from a new read. */
     refresh(stoveId: string, { force = false } = {}): Promise<StoveView> {
-      const slot = slots.get(stoveId);
-      if (!slot) return Promise.reject(new UnknownStoveError(`unknown stove ${stoveId}`));
-      const { readAt, error } = slot.view;
+      const stove = tracked.get(stoveId);
+      if (!stove) return Promise.reject(new UnknownStoveError(`unknown stove ${stoveId}`));
+      const { readAt, error } = stove.view;
       const fresh = !force && error === null && readAt !== null && clock.now() - readAt < MIN_ON_DEMAND_READ_GAP_MS;
-      return fresh ? Promise.resolve(slot.view) : read(slot);
+      return fresh ? Promise.resolve(stove.view) : read(stove);
     },
 
     /**
@@ -644,20 +644,20 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
      * Resolves once the write was sent; the outcome shows up in the Stove's `command`.
      */
     async command(stoveId: string, changes: unknown): Promise<CommandView> {
-      const slot = slots.get(stoveId);
-      if (!slot) throw new UnknownStoveError(`unknown stove ${stoveId}`);
-      const valid = validateChanges(changes, slot.view.ranges);
-      const cmd = begin(slot, valid);
+      const stove = tracked.get(stoveId);
+      if (!stove) throw new UnknownStoveError(`unknown stove ${stoveId}`);
+      const valid = validateChanges(changes, stove.view.ranges);
+      const cmd = begin(stove, valid);
       // The household took over: a Step being retried gives way until the next one. A "switch off" Step
       // doesn't, so the Stove is never left on; if its command was being confirmed, it checks again later.
-      const run = slot.step;
-      if (run && !switchesOff(run.occurrence)) dropStep(slot);
+      const run = stove.step;
+      if (run && !switchesOff(run.occurrence)) dropStep(stove);
       else if (run?.command) {
         run.command = null;
-        stepFailed(slot, run);
+        stepFailed(stove, run);
       }
-      if (cmd) await dispatch(slot, cmd);
-      return slot.view.command!;
+      if (cmd) await dispatch(stove, cmd);
+      return stove.view.command!;
     },
   };
 }
