@@ -4,6 +4,7 @@ import { openDatabase } from "./db.ts";
 import { createUser } from "./auth.ts";
 import { createCore } from "./core/core.ts";
 import { createFakeCloud, type FakeStove } from "./cloud/fake-cloud.ts";
+import { inMemoryStoveMemory } from "./core/core.ts";
 import { createFakeClock } from "./testing/fake-clock.ts";
 
 const SECRET = "test-session-secret-at-least-32-chars!";
@@ -20,7 +21,7 @@ const COOLER = { power: { min: 1, max: 5 }, fan: { min: 1, max: 6 }, waterTemper
 async function setup({ db = undefined as ReturnType<typeof openDatabase> | undefined, stoves = [{ id: "s1", name: "Basement" }, { id: "s2", name: "Garage" }] as FakeStove[] } = {}) {
   const restarted = db !== undefined;
   db ??= openDatabase(":memory:");
-  const core = createCore({ cloud: createFakeCloud(stoves), clock: createFakeClock(0) });
+  const core = createCore({ cloud: createFakeCloud(stoves), clock: createFakeClock(0), memory: inMemoryStoveMemory() });
   await core.start();
   const app = createApp({ db, sessionSecret: SECRET, secureCookies: false, core });
   if (!restarted) await createUser(db, "anna", "correct horse");

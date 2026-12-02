@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createCore } from "./core.ts";
 import { createFakeCloud } from "../cloud/fake-cloud.ts";
+import { inMemoryStoveMemory } from "./core.ts";
 import { createFakeClock } from "../testing/fake-clock.ts";
 
 const MIN = 60_000;
@@ -8,7 +9,7 @@ const MIN = 60_000;
 async function setup(stoves = [{ id: "s1", name: "Basement" }]) {
   const clock = createFakeClock(Date.parse("2026-11-27T08:00:00Z"));
   const cloud = createFakeCloud(stoves);
-  const core = createCore({ cloud, clock });
+  const core = createCore({ cloud, clock, memory: inMemoryStoveMemory() });
   await core.start();
   return { clock, cloud, core };
 }
@@ -122,5 +123,13 @@ describe("Stove status", () => {
   it("refuses an unknown Stove", async () => {
     const { core } = await setup();
     await expect(core.refresh("nope")).rejects.toThrow(/unknown stove/i);
+  });
+});
+
+describe("Stove memory", () => {
+  it("is required, so no core forgets the ignition/shutdown gap at a restart", () => {
+    // @ts-expect-error a core without a Stove memory must not compile
+    const options: Parameters<typeof createCore>[0] = { cloud: createFakeCloud(), clock: createFakeClock() };
+    expect(options).not.toHaveProperty("memory");
   });
 });

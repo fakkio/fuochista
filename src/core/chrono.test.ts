@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createCore, inMemoryStoveMemory, type StoveMemory } from "./core.ts";
+import { createCore, type StoveMemory } from "./core.ts";
+import { inMemoryStoveMemory } from "./core.ts";
 import { createFakeCloud, type FakeCloud } from "../cloud/fake-cloud.ts";
 import { createFakeClock } from "../testing/fake-clock.ts";
 import { createFakeNotifier } from "../testing/fake-notifier.ts";

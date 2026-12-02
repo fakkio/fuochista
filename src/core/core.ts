@@ -183,8 +183,8 @@ export interface CoreOptions {
   notifier?: Notifier;
   /** Where the Active Programs come from; without it the core runs no Steps. */
   programs?: ProgramSource;
-  /** Where the core remembers each Stove across restarts; without it, it forgets them at every start. */
-  memory?: StoveMemory;
+  /** Where the core remembers each Stove across restarts, the ignition/shutdown gap included. */
+  memory: StoveMemory;
   /** How long after a write its confirming read happens; the e2e run shortens it. */
   confirmDelayMs?: number;
   /** The gap between ignition and shutdown; only the e2e run on the fake cloud shortens it. */
@@ -231,7 +231,7 @@ interface StoveSlot {
   chronoNotified: boolean;
 }
 
-export function createCore({ cloud, clock, notifier = silentNotifier, programs, memory = inMemoryStoveMemory(), confirmDelayMs = CONFIRM_DELAY_MS, minOnOffGapMs = MIN_ON_OFF_GAP_MS }: CoreOptions) {
+export function createCore({ cloud, clock, notifier = silentNotifier, programs, memory, confirmDelayMs = CONFIRM_DELAY_MS, minOnOffGapMs = MIN_ON_OFF_GAP_MS }: CoreOptions) {
   const slots = new Map<string, StoveSlot>();
   let startTimer: unknown = null;
   let stopped = false;

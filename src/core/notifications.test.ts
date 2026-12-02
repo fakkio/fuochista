@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createCore } from "./core.ts";
 import { createFakeCloud } from "../cloud/fake-cloud.ts";
+import { inMemoryStoveMemory } from "./core.ts";
 import { createFakeClock } from "../testing/fake-clock.ts";
 import { createFakeNotifier } from "../testing/fake-notifier.ts";
 
@@ -10,7 +11,7 @@ async function setup(stoves = [{ id: "s1", name: "Basement" }]) {
   const clock = createFakeClock(Date.parse("2026-11-27T08:00:00Z"));
   const cloud = createFakeCloud(stoves);
   const notifier = createFakeNotifier();
-  const core = createCore({ cloud, clock, notifier });
+  const core = createCore({ cloud, clock, notifier, memory: inMemoryStoveMemory() });
   await core.start();
   return { clock, cloud, core, notifier };
 }
@@ -42,7 +43,7 @@ describe("alarm notifications", () => {
     const cloud = createFakeCloud([{ id: "s1", name: "Basement" }]);
     cloud.setState("s1", { statusCode: 10, alarmCode: 4 });
     const notifier = createFakeNotifier();
-    await createCore({ cloud, clock, notifier }).start();
+    await createCore({ cloud, clock, notifier, memory: inMemoryStoveMemory() }).start();
     expect(notifier.sent.map((n) => n.kind)).toEqual(["alarm"]);
   });
 });
@@ -96,7 +97,7 @@ describe("cloud outage notifications", () => {
     const cloud = createFakeCloud([{ id: "s1", name: "Basement" }]);
     cloud.setReachable(false);
     const notifier = createFakeNotifier();
-    await createCore({ cloud, clock, notifier }).start();
+    await createCore({ cloud, clock, notifier, memory: inMemoryStoveMemory() }).start();
     await clock.advance(25 * MIN);
     expect(notifier.sent.map((n) => n.kind)).toEqual(["cloud_down"]);
     cloud.setReachable(true);
