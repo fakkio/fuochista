@@ -103,27 +103,25 @@ export class CommandRefusedError extends Error {
   }
 }
 
-/** Whether a reading shows a change applied: an ignition once the Stove left OFF, a shutdown once it is shutting down or off. */
-function applied(reading: StoveReading | null, key: keyof StoveChanges, value: StoveChanges[keyof StoveChanges]): boolean {
+/**
+ * When a reading shows an ignition: once the Stove left OFF, to confirm one that was sent (whatever state it went on to),
+ * or once it is burning, to skip writing one.
+ */
+type IgnitionShown = "left_off" | "burning";
+
+/** Whether a reading shows a change: a value once it matches, a shutdown once the Stove is shutting down or off. */
+function shows(reading: StoveReading | null, key: keyof StoveChanges, value: StoveChanges[keyof StoveChanges], ignition: IgnitionShown): boolean {
   if (!reading) return false;
-  if (key === "on") return value ? reading.state !== "off" : reading.state === "off" || reading.state === "shutting_down";
-  return reading[key] === value;
+  if (key !== "on") return reading[key] === value;
+  if (!value) return reading.state === "off" || reading.state === "shutting_down";
+  return ignition === "left_off" ? reading.state !== "off" : BURNING_STATES.has(reading.state);
 }
 
-/** Whether a reading already shows the Stove where a change would take it, so nothing needs writing. */
-function alreadyThere(reading: StoveReading | null, key: keyof StoveChanges, value: StoveChanges[keyof StoveChanges]): boolean {
-  if (!reading) return false;
-  if (key === "on") return value ? reading.state === "starting" || reading.state === "on" : reading.state === "off" || reading.state === "shutting_down";
-  return reading[key] === value;
-}
-
-type ChangeTest = typeof applied;
-
-/** The part of `changes` for which `test` doesn't hold on the reading. */
-function remaining(reading: StoveReading | null, changes: StoveChanges, test: ChangeTest): StoveChanges {
+/** The part of `changes` the reading doesn't show yet. */
+function remaining(reading: StoveReading | null, changes: StoveChanges, ignition: IgnitionShown): StoveChanges {
   const left: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(changes)) {
-    if (!test(reading, key as keyof StoveChanges, value)) left[key] = value;
+    if (!shows(reading, key as keyof StoveChanges, value, ignition)) left[key] = value;
   }
   return left as StoveChanges;
 }
@@ -458,7 +456,7 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
       return checkLater(slot, waitingIgnition ? Math.min(IGNITION_RECHECK_MS, deadline - now) : confirmDelayMs);
     }
     // Ignitions are never retried; everything else, shutdowns included, gets one retry.
-    const { on, ...rest } = remaining(slot.view.reading, cmd.changes, applied);
+    const { on, ...rest } = remaining(slot.view.reading, cmd.changes, "left_off");
     const ignitionLeft = on === true;
     const retryable: StoveChanges = on === false ? { ...rest, on } : rest;
     if (Object.keys(retryable).length > 0) {
@@ -484,7 +482,7 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
    * Returns what must be sent, or null when the Stove is already there. Throws when a protection refuses it.
    */
   function begin(slot: StoveSlot, changes: StoveChanges): PendingCommand | null {
-    const toWrite = remaining(slot.view.reading, changes, alreadyThere);
+    const toWrite = remaining(slot.view.reading, changes, "burning");
     // An ignition or shutdown sent after the last read makes that reading's on/off stale: don't trust it to skip one.
     const lastSwitch = Math.max(slot.lastIgnitionAt ?? -Infinity, slot.lastShutdownAt ?? -Infinity);
     if (changes.on !== undefined && slot.view.readAt !== null && lastSwitch >= slot.view.readAt) toWrite.on = changes.on;
