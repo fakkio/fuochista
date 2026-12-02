@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createCore, type StoveMemory } from "./core.ts";
-import { inMemoryStoveMemory } from "./core.ts";
+import { createFakeStoveMemory } from "../testing/fake-stove-memory.ts";
 import { createFakeCloud, type FakeCloud } from "../cloud/fake-cloud.ts";
 import { createFakeClock } from "../testing/fake-clock.ts";
 import { createFakeNotifier } from "../testing/fake-notifier.ts";
@@ -25,7 +25,7 @@ async function startCore(cloud: FakeCloud, memory: StoveMemory) {
 describe("Stove Chrono", () => {
   it("switches the Chrono off at first start-up and confirms it with a read", async () => {
     const cloud = chronoOnCloud();
-    const { core, clock, notifier } = await startCore(cloud, inMemoryStoveMemory());
+    const { core, clock, notifier } = await startCore(cloud, createFakeStoveMemory());
     expect(cloud.writes("s1")).toEqual([{ chronoEnabled: false }]);
     expect(core.stoves()[0].command?.status).toBe("pending");
     await clock.advance(30_000);
@@ -36,7 +36,7 @@ describe("Stove Chrono", () => {
 
   it("doesn't write the Chrono again after a restart, even when it finds it on", async () => {
     const cloud = chronoOnCloud();
-    const memory = inMemoryStoveMemory();
+    const memory = createFakeStoveMemory();
     const first = await startCore(cloud, memory);
     await first.clock.advance(30_000);
     first.core.stop();
@@ -49,7 +49,7 @@ describe("Stove Chrono", () => {
 
   it("records a Chrono already off at first start-up without writing it", async () => {
     const cloud = createFakeCloud([{ id: "s1", name: "Basement" }]); // Chrono off
-    const memory = inMemoryStoveMemory();
+    const memory = createFakeStoveMemory();
     (await startCore(cloud, memory)).core.stop();
     cloud.setState("s1", { chronoEnabled: true });
     await startCore(cloud, memory);
@@ -58,7 +58,7 @@ describe("Stove Chrono", () => {
 
   it("notifies once when a later read finds the Chrono re-enabled, and never switches it off by itself", async () => {
     const cloud = chronoOnCloud();
-    const { clock, notifier } = await startCore(cloud, inMemoryStoveMemory());
+    const { clock, notifier } = await startCore(cloud, createFakeStoveMemory());
     await clock.advance(30_000);
     cloud.setState("s1", { chronoEnabled: true });
     await clock.advance(5 * MIN);
@@ -71,7 +71,7 @@ describe("Stove Chrono", () => {
 
   it("notifies again when the Chrono is re-enabled after being switched off by hand", async () => {
     const cloud = chronoOnCloud();
-    const { clock, notifier } = await startCore(cloud, inMemoryStoveMemory());
+    const { clock, notifier } = await startCore(cloud, createFakeStoveMemory());
     await clock.advance(30_000);
     cloud.setState("s1", { chronoEnabled: true });
     await clock.advance(5 * MIN);
@@ -84,7 +84,7 @@ describe("Stove Chrono", () => {
 
   it("notifies a Chrono found on at a restart", async () => {
     const cloud = chronoOnCloud();
-    const memory = inMemoryStoveMemory();
+    const memory = createFakeStoveMemory();
     const first = await startCore(cloud, memory);
     await first.clock.advance(30_000);
     first.core.stop();
@@ -96,7 +96,7 @@ describe("Stove Chrono", () => {
   it("tries the switch-off once per run when it can't be confirmed, then again after a restart", async () => {
     const cloud = chronoOnCloud();
     cloud.setIgnoreWrites(true);
-    const memory = inMemoryStoveMemory();
+    const memory = createFakeStoveMemory();
     const first = await startCore(cloud, memory);
     await first.clock.advance(30 * MIN);
     expect(cloud.writes("s1")).toEqual([{ chronoEnabled: false }, { chronoEnabled: false }]); // one retry, like any command
@@ -115,7 +115,7 @@ describe("Stove Chrono", () => {
   it("tries the switch-off again when a manual command takes over before it was confirmed", async () => {
     const cloud = chronoOnCloud();
     cloud.setIgnoreWrites(true); // the first switch-off doesn't take
-    const { core, clock } = await startCore(cloud, inMemoryStoveMemory());
+    const { core, clock } = await startCore(cloud, createFakeStoveMemory());
     cloud.setIgnoreWrites(false);
     await core.command("s1", { power: 5 });
     await clock.advance(30_000);
@@ -129,7 +129,7 @@ describe("Stove Chrono", () => {
   it("holds the switch-off while a protection refuses it or a command is being confirmed", async () => {
     const cloud = chronoOnCloud();
     cloud.setState("s1", { statusCode: 10, alarmCode: 4 }); // in alarm only a shutdown is allowed
-    const { core, clock } = await startCore(cloud, inMemoryStoveMemory());
+    const { core, clock } = await startCore(cloud, createFakeStoveMemory());
     expect(cloud.writes("s1")).toEqual([]);
 
     await core.command("s1", { on: false });

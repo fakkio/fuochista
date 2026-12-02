@@ -163,20 +163,6 @@ export interface StoveSwitches {
   shutdownAt: number | null;
 }
 
-/** Remembers in memory only: for tests, and a restart forgets it all. Share one across two cores to simulate a restart. */
-export function inMemoryStoveMemory(): StoveMemory {
-  const chronoOff = new Set<string>();
-  const switches = new Map<string, StoveSwitches>();
-  const switchesOf = (id: string) => switches.get(id) ?? { ignitionAt: null, shutdownAt: null };
-  return {
-    chronoSwitchedOff: (id) => chronoOff.has(id),
-    recordChronoSwitchedOff: (id) => void chronoOff.add(id),
-    lastSwitches: (id) => ({ ...switchesOf(id) }),
-    recordIgnition: (id, at) => void switches.set(id, { ...switchesOf(id), ignitionAt: at }),
-    recordShutdown: (id, at) => void switches.set(id, { ...switchesOf(id), shutdownAt: at }),
-  };
-}
-
 export interface CoreOptions {
   cloud: Cloud;
   clock: Clock;

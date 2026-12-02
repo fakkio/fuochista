@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createCore, InvalidCommandError } from "./core.ts";
 import { createFakeCloud } from "../cloud/fake-cloud.ts";
-import { inMemoryStoveMemory } from "./core.ts";
+import { createFakeStoveMemory } from "../testing/fake-stove-memory.ts";
 import { createFakeClock } from "../testing/fake-clock.ts";
 import { createFakeNotifier } from "../testing/fake-notifier.ts";
 
@@ -11,7 +11,7 @@ async function setup() {
   const clock = createFakeClock(Date.parse("2026-11-27T08:00:00Z"));
   const cloud = createFakeCloud([{ id: "s1", name: "Basement" }]);
   const notifier = createFakeNotifier();
-  const core = createCore({ cloud, clock, notifier, memory: inMemoryStoveMemory() });
+  const core = createCore({ cloud, clock, notifier, memory: createFakeStoveMemory() });
   await core.start();
   return { clock, cloud, core, notifier };
 }
@@ -151,7 +151,7 @@ describe("manual commands", () => {
     const clock = createFakeClock(Date.parse("2026-11-27T08:00:00Z"));
     const ranges = { power: { min: 1, max: 9 }, fan: { min: 1, max: 3 }, waterTemperature: { min: 40, max: 70 } };
     const cloud = createFakeCloud([{ id: "s1", name: "Basement", ranges }]);
-    const core = createCore({ cloud, clock, memory: inMemoryStoveMemory() });
+    const core = createCore({ cloud, clock, memory: createFakeStoveMemory() });
     await core.start();
     expect(core.stoves()[0].ranges).toEqual({ ...ranges, fan: { min: 0, max: 3 } });
     await core.command("s1", { power: 8, fan: 0, waterTemperature: 40 });

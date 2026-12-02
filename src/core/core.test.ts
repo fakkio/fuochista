@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createCore } from "./core.ts";
 import { createFakeCloud } from "../cloud/fake-cloud.ts";
-import { inMemoryStoveMemory } from "./core.ts";
+import { createFakeStoveMemory } from "../testing/fake-stove-memory.ts";
 import { createFakeClock } from "../testing/fake-clock.ts";
 
 const MIN = 60_000;
@@ -9,7 +9,7 @@ const MIN = 60_000;
 async function setup(stoves = [{ id: "s1", name: "Basement" }]) {
   const clock = createFakeClock(Date.parse("2026-11-27T08:00:00Z"));
   const cloud = createFakeCloud(stoves);
-  const core = createCore({ cloud, clock, memory: inMemoryStoveMemory() });
+  const core = createCore({ cloud, clock, memory: createFakeStoveMemory() });
   await core.start();
   return { clock, cloud, core };
 }

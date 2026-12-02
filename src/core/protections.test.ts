@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CommandRefusedError, createCore, type StoveMemory } from "./core.ts";
-import { inMemoryStoveMemory } from "./core.ts";
+import { createFakeStoveMemory } from "../testing/fake-stove-memory.ts";
 import { createFakeCloud, type FakeCloud } from "../cloud/fake-cloud.ts";
 import { createFakeClock, type FakeClock } from "../testing/fake-clock.ts";
 import { createFakeNotifier } from "../testing/fake-notifier.ts";
@@ -13,7 +13,7 @@ async function setup(stoves = [{ id: "s1", name: "Basement" }]) {
   const clock = createFakeClock(Date.parse("2026-11-27T08:00:00Z"));
   const cloud = createFakeCloud(stoves);
   const notifier = createFakeNotifier();
-  const core = createCore({ cloud, clock, notifier, memory: inMemoryStoveMemory() });
+  const core = createCore({ cloud, clock, notifier, memory: createFakeStoveMemory() });
   await core.start();
   return { clock, cloud, core, notifier };
 }
@@ -85,7 +85,7 @@ describe("30 minutes between ignition and shutdown", () => {
     const clock = createFakeClock(0);
     const cloud = createFakeCloud([{ id: "s1", name: "Basement" }]);
     cloud.setState("s1", { statusCode: 6 });
-    const core = createCore({ cloud, clock, memory: inMemoryStoveMemory() });
+    const core = createCore({ cloud, clock, memory: createFakeStoveMemory() });
     await core.start();
     await clock.advance(10 * MIN);
     cloud.setState("s1", { statusCode: 0 });
@@ -95,7 +95,7 @@ describe("30 minutes between ignition and shutdown", () => {
   });
 
   describe.each([
-    ["in memory", inMemoryStoveMemory],
+    ["in memory", createFakeStoveMemory],
     ["in SQLite", () => createStoveMemory(openDatabase(":memory:"))],
   ])("across a restart, remembered %s", (_, createMemory: () => StoveMemory) => {
     /** A core on a shared clock, cloud and memory, as the service is after a restart. */
