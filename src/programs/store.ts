@@ -1,3 +1,4 @@
+import type { ActiveProgram } from "../core/core.ts";
 import type { Database } from "../db.ts";
 import type { DayGroup, ProgramInput } from "./validate.ts";
 
@@ -5,8 +6,8 @@ export interface Program extends ProgramInput {
   id: number;
 }
 
-/** The household's choice of Active Program for a Stove: programId null means none. */
-export interface ActiveProgramChoice {
+/** A Stove's Active Program by id, without its Steps; programId null means it has none. */
+export interface ActiveProgramRef {
   programId: number | null;
   paused: boolean;
 }
@@ -47,16 +48,16 @@ export function createProgramStore(db: Database) {
       return db.prepare("DELETE FROM programs WHERE stove_id = ? AND id = ?").run(stoveId, id).changes > 0;
     },
 
-    /** The household's choice: the id of the Program a Stove follows, if any, and whether it is paused. */
-    activeChoice(stoveId: string): ActiveProgramChoice {
+    /** Which of its Programs is a Stove's Active Program, by id, and whether it is paused. */
+    activeProgramRef(stoveId: string): ActiveProgramRef {
       const row = db.prepare("SELECT program_id, paused FROM active_programs WHERE stove_id = ?").get(stoveId) as
         | { program_id: number; paused: number }
         | undefined;
       return row ? { programId: row.program_id, paused: row.paused === 1 } : { programId: null, paused: false };
     },
 
-    /** The Active Program itself, Steps included, with its paused flag: what the core follows. Null when there is none. */
-    activeProgram(stoveId: string): { program: Program; paused: boolean } | null {
+    /** A Stove's Active Program itself, Steps included; null when it has none. */
+    activeProgram(stoveId: string): (ActiveProgram & { program: Program }) | null {
       const row = db
         .prepare(
           `SELECT p.id, p.name, p.day_groups, a.paused FROM active_programs a
@@ -66,7 +67,7 @@ export function createProgramStore(db: Database) {
       return row ? { program: toProgram(row), paused: row.paused === 1 } : null;
     },
 
-    setActive(stoveId: string, { programId, paused }: ActiveProgramChoice): void {
+    setActive(stoveId: string, { programId, paused }: ActiveProgramRef): void {
       if (programId === null) db.prepare("DELETE FROM active_programs WHERE stove_id = ?").run(stoveId);
       else
         db.prepare(

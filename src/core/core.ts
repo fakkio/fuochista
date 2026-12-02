@@ -122,14 +122,14 @@ const toBeWritten = (reading: StoveReading | null, changes: StoveChanges) => not
 const MAX_FAILED_CONFIRM_READS = 2;
 
 /** A Stove's Active Program, as far as running its Steps goes. */
-export interface ActiveProgramState {
+export interface ActiveProgram {
   program: { dayGroups: DayGroup[] };
   paused: boolean;
 }
 
 /** The Program port: which Program each Stove follows. Read at every Step, so edits apply at once. */
 export interface ProgramSource {
-  activeProgram(stoveId: string): ActiveProgramState | null;
+  activeProgram(stoveId: string): ActiveProgram | null;
 }
 
 const switchesOff = (o: StepOccurrence) => o.changes.on === false;

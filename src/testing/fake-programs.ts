@@ -1,4 +1,4 @@
-import type { ActiveProgramState, ProgramSource } from "../core/core.ts";
+import type { ActiveProgram, ProgramSource } from "../core/core.ts";
 import type { DayGroup } from "../programs/validate.ts";
 
 export interface FakePrograms extends ProgramSource {
@@ -8,7 +8,7 @@ export interface FakePrograms extends ProgramSource {
 }
 
 export function createFakePrograms(): FakePrograms {
-  const active = new Map<string, ActiveProgramState>();
+  const active = new Map<string, ActiveProgram>();
   return {
     activeProgram: (stoveId) => active.get(stoveId) ?? null,
     activate(stoveId, dayGroups, { paused = false } = {}) {
