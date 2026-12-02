@@ -3,14 +3,6 @@ import type { StoveMemory } from "./core/core.ts";
 
 /** What the core remembers about each Stove, kept in SQLite so it survives restarts and redeploys. */
 export function createStoveMemory(db: Database): StoveMemory {
-  /** Sets one switch time (epoch ms), creating the Stove's row the first time. */
-  const recordSwitch = (column: "last_ignition_at" | "last_shutdown_at") => (stoveId: string, at: number) => {
-    db.prepare(
-      `INSERT INTO stove_memory (stove_id, ${column}) VALUES (?, ?)
-       ON CONFLICT (stove_id) DO UPDATE SET ${column} = excluded.${column}`,
-    ).run(stoveId, at);
-  };
-
   return {
     chronoSwitchedOff(stoveId) {
       const row = db.prepare("SELECT chrono_switched_off_at FROM stove_memory WHERE stove_id = ?").get(stoveId) as
@@ -30,7 +22,14 @@ export function createStoveMemory(db: Database): StoveMemory {
         | undefined;
       return { ignitionAt: row?.last_ignition_at ?? null, shutdownAt: row?.last_shutdown_at ?? null };
     },
-    recordIgnition: recordSwitch("last_ignition_at"),
-    recordShutdown: recordSwitch("last_shutdown_at"),
+    recordSwitches(stoveId, { ignitionAt = null, shutdownAt = null }) {
+      // A switch left out is NULL here and keeps the time in the row.
+      db.prepare(
+        `INSERT INTO stove_memory (stove_id, last_ignition_at, last_shutdown_at) VALUES (?, ?, ?)
+         ON CONFLICT (stove_id) DO UPDATE SET
+           last_ignition_at = COALESCE(excluded.last_ignition_at, last_ignition_at),
+           last_shutdown_at = COALESCE(excluded.last_shutdown_at, last_shutdown_at)`,
+      ).run(stoveId, ignitionAt, shutdownAt);
+    },
   };
 }

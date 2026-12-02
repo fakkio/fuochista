@@ -9,7 +9,6 @@ export function createFakeStoveMemory(): StoveMemory {
     chronoSwitchedOff: (id) => chronoOff.has(id),
     recordChronoSwitchedOff: (id) => void chronoOff.add(id),
     lastSwitches: (id) => ({ ...switchesOf(id) }),
-    recordIgnition: (id, at) => void switches.set(id, { ...switchesOf(id), ignitionAt: at }),
-    recordShutdown: (id, at) => void switches.set(id, { ...switchesOf(id), shutdownAt: at }),
+    recordSwitches: (id, switched) => void switches.set(id, { ...switchesOf(id), ...switched }),
   };
 }

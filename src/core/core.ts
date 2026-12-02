@@ -141,14 +141,17 @@ export interface StoveMemory {
   recordChronoSwitchedOff(stoveId: string): void;
   /** When this Stove was last switched on and off (epoch ms), so the gap between them survives a restart. */
   lastSwitches(stoveId: string): StoveSwitches;
-  recordIgnition(stoveId: string, at: number): void;
-  recordShutdown(stoveId: string, at: number): void;
+  /** Records the given switches; the one left out keeps its time. */
+  recordSwitches(stoveId: string, switched: NewSwitches): void;
 }
 
 export interface StoveSwitches {
   ignitionAt: number | null;
   shutdownAt: number | null;
 }
+
+/** The switches that just happened (epoch ms). */
+export type NewSwitches = Partial<Record<keyof StoveSwitches, number>>;
 
 export interface CoreOptions {
   cloud: Cloud;
@@ -240,14 +243,9 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
   }
 
   /** Records an ignition or shutdown, in the slot and in the memory, so a restart still knows it. */
-  function recordIgnition(slot: StoveSlot, at: number) {
-    slot.switches = { ...slot.switches, ignitionAt: at };
-    memory.recordIgnition(slot.view.id, at);
-  }
-
-  function recordShutdown(slot: StoveSlot, at: number) {
-    slot.switches = { ...slot.switches, shutdownAt: at };
-    memory.recordShutdown(slot.view.id, at);
+  function recordSwitches(slot: StoveSlot, switched: NewSwitches) {
+    slot.switches = { ...slot.switches, ...switched };
+    memory.recordSwitches(slot.view.id, switched);
   }
 
   /** Records ignitions and shutdowns a read reveals, unless Fuochista sent them since the previous read. */
@@ -258,15 +256,15 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
     if (!before || beforeAt === null) {
       // First read (start-up, restart): what happened while the service was down is unknown, so a Stove
       // caught mid-switch counts as having just switched, whatever the memory says.
-      if (after.state === "starting") recordIgnition(slot, now);
-      if (after.state === "shutting_down") recordShutdown(slot, now);
+      if (after.state === "starting") recordSwitches(slot, { ignitionAt: now });
+      if (after.state === "shutting_down") recordSwitches(slot, { shutdownAt: now });
       return;
     }
     const wasBurning = BURNING_STATES.has(before.state);
     const isBurning = BURNING_STATES.has(after.state);
-    if (!wasBurning && isBurning && (slot.switches.ignitionAt ?? -Infinity) < beforeAt) recordIgnition(slot, now);
+    if (!wasBurning && isBurning && (slot.switches.ignitionAt ?? -Infinity) < beforeAt) recordSwitches(slot, { ignitionAt: now });
     const isStopped = after.state === "off" || after.state === "shutting_down";
-    if (wasBurning && isStopped && (slot.switches.shutdownAt ?? -Infinity) < beforeAt) recordShutdown(slot, now);
+    if (wasBurning && isStopped && (slot.switches.shutdownAt ?? -Infinity) < beforeAt) recordSwitches(slot, { shutdownAt: now });
   }
 
   /** Throws when a protection blocks writing `changes` now. */
@@ -390,8 +388,8 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
   async function send(slot: StoveSlot, changes: StoveChanges) {
     if (writesLeft() <= 0) return capReached(); // a safety net: guard() already refused commands and retries over the cap
     writeTimes.push(clock.now());
-    if (changes.on === true) recordIgnition(slot, clock.now());
-    if (changes.on === false) recordShutdown(slot, clock.now());
+    if (changes.on === true) recordSwitches(slot, { ignitionAt: clock.now() });
+    if (changes.on === false) recordSwitches(slot, { shutdownAt: clock.now() });
     try {
       await cloud.write(slot.view.id, changes);
       cloudAnswered();
