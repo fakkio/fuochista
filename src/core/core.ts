@@ -68,10 +68,11 @@ function correctedRanges(declared: StoveRanges): StoveRanges {
 }
 
 /**
- * Why an untrusted field and value don't fit the Stove's ranges, or null when they do.
- * A field with no range (the Chrono's flag included, which only the core writes) is unknown.
+ * Why an untrusted field and value don't make a change the Stove accepts, or null when they do: `on` takes true or false,
+ * every other field an integer in its range. A field with no range (the Chrono's flag included, which only the core writes) is unknown.
  */
-function rangeProblem(key: string, value: unknown, ranges: StoveRanges): string | null {
+function changeProblem(key: string, value: unknown, ranges: StoveRanges): string | null {
+  if (key === "on") return typeof value === "boolean" ? null : "on must be true or false";
   const range = Object.hasOwn(ranges, key) ? ranges[key as keyof StoveRanges] : undefined;
   if (!range) return `unknown field ${key}`;
   return inRange(value, range) ? null : `${key} must be an integer from ${range.min} to ${range.max}`;
@@ -85,11 +86,7 @@ function validateChanges(changes: unknown, ranges: StoveRanges): StoveChanges {
   const entries = Object.entries(changes);
   if (entries.length === 0) throw new InvalidCommandError("empty command");
   for (const [key, value] of entries) {
-    if (key === "on") {
-      if (typeof value !== "boolean") throw new InvalidCommandError("on must be true or false");
-      continue;
-    }
-    const problem = rangeProblem(key, value, ranges);
+    const problem = changeProblem(key, value, ranges);
     if (problem) throw new InvalidCommandError(problem);
   }
   return { ...(changes as StoveChanges) };
@@ -554,7 +551,7 @@ export function createCore({ cloud, clock, notifier = silentNotifier, programs, 
 
   /** Whether a Step sets a value its Stove doesn't accept (its ranges changed since the Program was saved). */
   function outOfRange(slot: StoveSlot, occurrence: StepOccurrence) {
-    return Object.entries(occurrence.changes).some(([key, value]) => key !== "on" && rangeProblem(key, value, slot.view.ranges) !== null);
+    return Object.entries(occurrence.changes).some(([key, value]) => changeProblem(key, value, slot.view.ranges) !== null);
   }
 
   /** The Program a Stove follows now, or null when it has none or it is paused. */
