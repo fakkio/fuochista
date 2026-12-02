@@ -219,13 +219,19 @@ export function createAguaClient(options: AguaClientOptions): Cloud {
 
   /** The raw value to write for a field: an ON/OFF code for `on`, else the value through `formula_inverse`. */
   function rawWrite(regs: Map<string, Register>, field: keyof StoveChanges, value: number | boolean) {
-    const key = field === "on" ? ON_OFF_REGISTER : WRITE_REGISTERS[field];
-    const r = regs.get(key);
-    if (!r) throw new CloudError(`register ${key} missing from the map`);
-    if (field !== "on") return { r, raw: evaluateFormula(r.formula_inverse, Number(value)) }; // the Chrono's flag writes 0 or 1
+    const register = (key: string) => {
+      const r = regs.get(key);
+      if (!r) throw new CloudError(`register ${key} missing from the map`);
+      return r;
+    };
+    if (field !== "on") {
+      const r = register(WRITE_REGISTERS[field]);
+      return { r, raw: evaluateFormula(r.formula_inverse, Number(value)) }; // the Chrono's flag writes 0 or 1
+    }
+    const r = register(ON_OFF_REGISTER);
     const name = value ? "ON" : "OFF";
     const code = r.enc_val?.find((v) => v.lang === "ENG" && v.description === name)?.value;
-    if (code === undefined) throw new CloudError(`register ${key} has no ${name} value`);
+    if (code === undefined) throw new CloudError(`register ${ON_OFF_REGISTER} has no ${name} value`);
     return { r, raw: code };
   }
 
