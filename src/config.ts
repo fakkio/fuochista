@@ -1,5 +1,6 @@
 import type { VapidKeys } from "./notify/push.ts";
-import { CONFIRM_DELAY_MS, MIN_ON_OFF_GAP_MS } from "./core/core.ts";
+import { CONFIRM_DELAY_MS } from "./core/core.ts";
+import { MIN_ON_OFF_GAP_MS } from "./core/on-off-gap.ts";
 
 export interface Config {
   port: number;

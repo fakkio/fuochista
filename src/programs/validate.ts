@@ -1,4 +1,5 @@
 import { inRange, type StoveRanges } from "../cloud/cloud.ts";
+import { MIN_ON_OFF_GAP_MINUTES } from "../core/on-off-gap.ts";
 
 /** Weekdays, Monday first; Step times are local (Europe/Rome) wall-clock times. */
 export const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
@@ -7,9 +8,6 @@ export type Weekday = (typeof WEEKDAYS)[number];
 /** The Step fields that carry a value, each bounded by the Stove range of the same name. */
 export const STEP_FIELDS = ["power", "fan", "waterTemperature"] as const satisfies readonly (keyof StoveRanges)[];
 export type StepField = (typeof STEP_FIELDS)[number];
-
-/** Minimum gap between an ignition and a shutdown, in either order: the one source for Program validation and the core's protection. */
-export const MIN_ON_OFF_GAP_MINUTES = 30;
 
 /** A Step either switches the Stove off, or sets a non-empty subset of {on, power, fan, water temperature}. */
 export type Step =

@@ -1,7 +1,8 @@
 import { inRange, type Cloud, type StoveChanges, type StoveRanges, type StoveReading, type StoveState, type ValueRange } from "../cloud/cloud.ts";
-import { MIN_ON_OFF_GAP_MINUTES, type DayGroup } from "../programs/validate.ts";
+import type { DayGroup } from "../programs/validate.ts";
 import type { Clock } from "./clock.ts";
 import { silentNotifier, type Notification, type Notifier } from "../notify/notifier.ts";
+import { MIN_ON_OFF_GAP_MS } from "./on-off-gap.ts";
 import { occurrencesBetween, type StepOccurrence } from "./steps.ts";
 
 const MIN = 60_000;
@@ -21,8 +22,6 @@ const IGNITION_RECHECK_MS = 2 * MIN;
 const ACTIVE_STATES = new Set<StoveState>(["starting", "on", "shutting_down"]);
 /** States in which the Stove counts as switched on, for the gap between ignition and shutdown. */
 const BURNING_STATES = new Set<StoveState>(["starting", "on"]);
-/** Ignition and shutdown must be at least this far apart, in both directions: the same gap Programs are validated against. */
-export const MIN_ON_OFF_GAP_MS = MIN_ON_OFF_GAP_MINUTES * MIN;
 /** At most this many writes reach the cloud in any rolling hour, across the account. */
 export const MAX_WRITES_PER_HOUR = 20;
 const HOUR = 60 * MIN;
