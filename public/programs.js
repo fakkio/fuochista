@@ -61,13 +61,13 @@ function renderList() {
 }
 
 async function load() {
-  programs = (await api("GET", stoveUrl("/programs"))).json;
-  active = (await api("GET", stoveUrl("/active-program"))).json;
+  programs = (await api("GET", stoveUrl(currentStove, "/programs"))).json;
+  active = (await api("GET", stoveUrl(currentStove, "/active-program"))).json;
   renderList();
 }
 
 async function setActive(programId, paused) {
-  const res = await api("PUT", stoveUrl("/active-program"), { programId, paused });
+  const res = await api("PUT", stoveUrl(currentStove, "/active-program"), { programId, paused });
   if (res.ok) active = res.json;
   // A Program saved under wider ranges can't be followed until it is edited to fit.
   activationError.textContent = res.ok ? "" : (res.json.problems ?? [{}]).map(describe).join(" ");
@@ -76,7 +76,7 @@ async function setActive(programId, paused) {
 }
 
 async function remove(program) {
-  await api("DELETE", stoveUrl(`/programs/${program.id}`));
+  await api("DELETE", stoveUrl(currentStove, `/programs/${program.id}`));
   await load();
 }
 
@@ -213,7 +213,7 @@ function describe(problem) {
 editor.addEventListener("submit", async (event) => {
   event.preventDefault();
   const body = readEditor();
-  const res = editingId === null ? await api("POST", stoveUrl("/programs"), body) : await api("PUT", stoveUrl(`/programs/${editingId}`), body);
+  const res = editingId === null ? await api("POST", stoveUrl(currentStove, "/programs"), body) : await api("PUT", stoveUrl(currentStove, `/programs/${editingId}`), body);
   if (!res.ok) {
     errorBox.textContent = (res.json.problems ?? [{}]).map(describe).join(" ");
     errorBox.hidden = false;

@@ -5,5 +5,5 @@ export const currentStove = await fetch("/api/stoves")
   .then((res) => (res.ok ? res.json() : []))
   .then((stoves) => stoves[0] ?? null);
 
-/** The API URL of a path under the current Stove. */
-export const stoveUrl = (path) => `/api/stoves/${encodeURIComponent(currentStove.id)}${path}`;
+/** The API URL of a path under a Stove. */
+export const stoveUrl = (stove, path) => `/api/stoves/${encodeURIComponent(stove.id)}${path}`;

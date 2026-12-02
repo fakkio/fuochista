@@ -46,7 +46,7 @@ async function refresh({ force = false } = {}) {
   if (!currentStove) return;
   refreshButton.disabled = true;
   try {
-    const res = await fetch(stoveUrl("/refresh"), {
+    const res = await fetch(stoveUrl(currentStove, "/refresh"), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ force }),
@@ -117,7 +117,7 @@ function showStove(stove) {
 
 async function sendCommand(changes) {
   if (!currentStove) return;
-  const res = await fetch(stoveUrl("/command"), {
+  const res = await fetch(stoveUrl(currentStove, "/command"), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(changes),
