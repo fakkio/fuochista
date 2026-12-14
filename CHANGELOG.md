@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Fuochista now lives at `fuochista.fabiolazzaroni.dev`; the old `fuochista.lazzaroni.io` redirects there. On each phone, log in again, reinstall the PWA from the new address and turn notifications back on: the app, the login and the push subscriptions are tied to the old address.
+
 ### Fixed
 
 - Status screen: tapping "refresh" always reads the Stove, even right after opening the app or after a command's confirming read; opening the app still reuses a reading younger than 30 s (#14).

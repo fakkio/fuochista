@@ -19,7 +19,7 @@ On the VPS:
 
 ```sh
 dokku apps:create fuochista            # already done in the VPS prep
-dokku domains:set fuochista fuochista.lazzaroni.io
+dokku domains:set fuochista fuochista.fabiolazzaroni.dev
 dokku storage:create fuochista
 dokku storage:mount fuochista /var/lib/dokku/data/storage/fuochista:/data
 dokku config:set --no-restart fuochista SESSION_SECRET="$(openssl rand -base64 48)"

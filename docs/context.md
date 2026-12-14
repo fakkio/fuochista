@@ -41,8 +41,9 @@ It doesn't talk to external thermostats or sensors either.
 
 - A **VPS** to run the always-on service (programs, automations), checked and hardened on 2026-11-26:
   - **System**: Debian 12 (bookworm), 1 vCPU, 1.9 GB RAM + 2 GB swap, 40 GB disk (~38% used).
-  - **Dokku 0.38** runs on it and owns nginx (ports 80/443), with the letsencrypt, postgres and redis plugins. The global vhost is `lazzaroni.io`. It already hosts `lireddit-api` (a study project, kept) with its Postgres and Redis.
-  - Fuochista's domain: `fuochista.lazzaroni.io` (DNS A record in place).
+  - **Dokku 0.38** runs on it and owns nginx (ports 80/443), with the letsencrypt, postgres and redis plugins. The global vhost is `fabiolazzaroni.dev` (`lazzaroni.io` until 2026-12-14). It already hosts `lireddit-api` (a study project, kept) with its Postgres and Redis.
+  - Fuochista's domain: `fuochista.fabiolazzaroni.dev` (DNS A record on OVH). Until 2026-12-14 it was `fuochista.lazzaroni.io`, which now redirects.
+  - **lazzaroni.dev and lazzaroni.io** are redirect-only: every `<sub>.lazzaroni.dev|io` gets a 301 to `<sub>.fabiolazzaroni.dev`, the apex and `www` to `fabiolazzaroni.dev`. Their DNS (on OVH) points the apex, `www` and `*` at the VPS. The redirect is a hand-written file outside Dokku, `/etc/nginx/conf.d/lazzaroni.conf`; Dokku vhosts with an exact name still win over it. Its wildcard certificate comes from acme.sh (as root, DNS-01 through an OVH API token limited to those two zones) and renews by cron.
   - **Access**: SSH key only, as `fakkio` (sudo with password). Root login and password logins are off. fail2ban guards SSH: several failed keys from one IP get it banned for a while, so connect through the `jeflab-*` aliases. The provider's `debian` user is locked.
   - **Firewall**: nftables table `inet host_fw` (systemd unit `host-firewall`), input dropped except 22, 80, 443, ICMP and Docker bridges. It doesn't flush the ruleset, so Docker's and fail2ban's tables stay.
   - **Updates**: `unattended-upgrades` applies security updates automatically.
